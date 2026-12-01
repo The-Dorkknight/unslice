@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<!-- Required Notice: Copyright Matthew Armstrong (https://github.com/The-Dorkknight) -->
+<!-- Licensed under the PolyForm Noncommercial License 1.0.0. No warranty. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Unslice: sliced file back to STL and STEP</title>
+<meta name="description" content="Source-available · Non-commercial. A Twoo STEP CAD Toolbox plug-in that rebuilds the part from G-code, sliced 3MF, UFP or bgcode.">
+<link rel="icon" href="images/favicon-64.png"><link rel="apple-touch-icon" href="images/apple-touch-icon.png">
+<style>
+:root{--bg:#fff;--fg:#1d2433;--muted:#5b6475;--card:#f6f7fb;--line:#e1e4ec;--accent:#e4572e;--accent2:#f3a712;--ink:#29335c}
+@media (prefers-color-scheme:dark){:root{--bg:#12151d;--fg:#e8ebf2;--muted:#a3abbc;--card:#1b2030;--line:#2b3247;--ink:#9fb3ff}}
+*{box-sizing:border-box}body{margin:0;font:16px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--fg)}
+.wip{background:var(--accent2);color:#1d2433;text-align:center;font-weight:700;padding:6px 10px;font-size:14px}
+main{max-width:1000px;margin:0 auto;padding:24px 18px 48px}
+.hero{display:flex;gap:22px;align-items:center;flex-wrap:wrap}.hero img.icon{width:96px;height:96px}
+h1{margin:0;font-size:40px}h2{margin-top:40px;border-bottom:2px solid var(--line);padding-bottom:4px}
+.lead{font-size:19px;color:var(--muted);margin:4px 0 0}
+.shot{width:100%;height:auto;border:1px solid var(--line);border-radius:10px;margin-top:22px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.card h3{margin:0 0 6px;font-size:17px;color:var(--accent)}
+table{border-collapse:collapse;width:100%;font-size:14px}td,th{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+th{background:var(--card)}code{background:var(--card);padding:1px 5px;border-radius:4px}
+.btn{display:inline-block;background:var(--accent);color:#fff;text-decoration:none;padding:9px 16px;border-radius:8px;font-weight:600;margin:6px 8px 0 0}
+.btn.alt{background:var(--ink)}
+footer{margin-top:48px;color:var(--muted);font-size:13px;border-top:1px solid var(--line);padding-top:12px}
+a{color:var(--ink)}
+</style></head><body>
+<div class="wip">WORK IN PROGRESS: MANY FEATURES MAY BE BROKEN · 0.2.7-wip · tested on generated G-code only</div>
+<main>
+<div class="hero"><img class="icon" src="images/icon-512.png" alt="">
+<div><h1>Unslice</h1><p class="lead">Sliced file in, the part back out: a closed STL and a STEP solid.<br>A plug-in for Twoo STEP CAD Toolbox.</p>
+<a class="btn" id="dl" href="https://github.com/The-Dorkknight/unslice/releases">Download</a>
+<a class="btn alt" id="repo" href="https://github.com/The-Dorkknight/unslice">Source</a>
+<a class="btn alt" href="Unslice-manual.pdf">Manual (PDF)</a></div></div>
+<img class="shot" src="images/tab-done.webp" alt="The G-code → STEP tab after rebuilding a block with a hole: 6 flat faces and 1 cylinder">
+
+<h2>What it does</h2>
+<div class="cards">
+<div class="card"><h3>Reads what slicers write</h3>G-code from Cura, PrusaSlicer, OrcaSlicer, Bambu Studio and Simplify3D; Bambu/Orca <code>.gcode.3mf</code>, Cura <code>.ufp</code>, Prusa <code>.bgcode</code>.</div>
+<div class="card"><h3>Leaves the scaffolding out</h3>Support, skirt, brim, prime tower and purge lines are recognised by the slicer's own labels and left out.</div>
+<div class="card"><h3>A closed STL</h3>Cut from the exact STEP when the part is built of flat steps and smooth slopes (exact sizes, a few hundred triangles); otherwise every layer's outer wall stacked into a watertight mesh. The slicer's size compensation is taken back out where the file records it.</div>
+<div class="card"><h3>A real STEP</h3>Runs of identical layers become extruded slabs with true arcs and cylinders; smooth slopes become one loft. A block with a hole: 7 faces.</div>
+</div>
+<img class="shot" src="images/how-it-works.webp" alt="How it works: one layer by label, the covered cells, the closed STL, the slabs">
+
+<h2>What does not exist yet</h2>
+<table><tr><th>Not yet</th><th>Why it matters</th></tr>
+<tr><td>Tests on files from real slicers</td><td>Real files have seams, variable-width walls, wipes and ironing the test files do not.</td></tr>
+<tr><td>A real PrusaSlicer <code>.bgcode</code></td><td>The reader follows the published specification but has only read its own test files.</td></tr>
+<tr><td>Vase mode, one-at-a-time printing, multi-material</td><td>Written for, not tested.</td></tr>
+<tr><td>Windows and Mac launchers run; timing on a 7th-gen i3</td><td>Written, not run; measured on a cloud machine.</td></tr></table>
+
+<h2>Install</h2>
+<ol><li>Have <b>Twoo STEP CAD Toolbox</b> 0.11.4-wip or newer unzipped.</li>
+<li>Download Unslice and unzip it next to the toolbox folder.</li>
+<li>Double-click <code>Unslice-Linux.sh</code>, <code>Unslice-Windows.bat</code> or <code>Unslice-Mac.command</code> (first time on a Mac: right-click → Open). If it asks, drag the toolbox folder into the window.</li>
+<li>Open the <b>G-code → STEP</b> tab, drop a sliced file, press <b>Unslice</b>. The <a href="Unslice-manual.pdf">manual (PDF)</a> has the rest.</li></ol>
+
+<footer>Unslice · Copyright Matthew Armstrong (<a href="https://github.com/The-Dorkknight">The-Dorkknight</a>) ·
+Source-available · Non-commercial: PolyForm Noncommercial License 1.0.0 · Provided as is, with no warranty and no liability. Check rebuilt parts before relying on them.
+Not affiliated with any slicer maker named here.</footer>
+</main>
+<script>
+try{const h=location.hostname,p=location.pathname.split('/').filter(Boolean);
+ if(h.endsWith('github.io')&&p.length){const o=h.split('.')[0],r=p[0],b='https://github.com/'+o+'/'+r;
+  document.getElementById('repo').href=b;document.getElementById('dl').href=b+'/releases'}}catch(e){}
+</script>
+</body></html>

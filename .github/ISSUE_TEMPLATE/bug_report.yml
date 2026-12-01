@@ -1,0 +1,26 @@
+name: Something came out wrong
+description: A sliced file Unslice could not read, or rebuilt badly
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes: {label: Unslice version, description: "In the log's first line, e.g. 0.2.7-wip", placeholder: 0.2.7-wip}
+    validations: {required: true}
+  - type: input
+    id: toolbox
+    attributes: {label: Twoo STEP CAD Toolbox version, placeholder: 0.11.4-wip}
+  - type: dropdown
+    id: system
+    attributes: {label: System, options: [Linux, Windows, macOS]}
+    validations: {required: true}
+  - type: input
+    id: slicer
+    attributes: {label: Slicer and version that made the file, placeholder: "PrusaSlicer 2.8.1"}
+    validations: {required: true}
+  - type: textarea
+    id: what
+    attributes: {label: What happened, description: What you expected and what you got}
+    validations: {required: true}
+  - type: textarea
+    id: log
+    attributes: {label: Log or Diagnostic panel, description: "Paste the tab's log, or attach a screenshot of the 3D preview's Diagnostic panel", render: text}

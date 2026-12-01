@@ -1,0 +1,24 @@
+{
+  "id": "unslice",
+  "name": "Unslice",
+  "version": "0.2.7-wip",
+  "entry": "__init__.py",
+  "hosts": {
+    "twoo-step-cad-toolbox": [
+      1,
+      1
+    ]
+  },
+  "python": ">=3.11",
+  "requires": [
+    "numpy",
+    "cv2",
+    "shapely",
+    "trimesh",
+    "tostep"
+  ],
+  "description": "Sliced file (G-code, .gcode.3mf, .ufp, .bgcode) back to STL and STEP, with support and adhesion as separate bodies.",
+  "author": "Matthew Armstrong",
+  "licence": "PolyForm-Noncommercial-1.0.0",
+  "homepage": "https://github.com/The-Dorkknight/unslice"
+}

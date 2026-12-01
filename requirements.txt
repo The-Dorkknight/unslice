@@ -1,0 +1,4 @@
+# Unslice is a plug-in: it runs inside Twoo STEP CAD Toolbox and uses the libraries the toolbox installs
+# (numpy, opencv-python-headless, shapely, trimesh, pyfqmr, cadquery-ocp). Nothing extra is needed to run it.
+# For the tools only (README picture, PDF manual, browser test):
+#   matplotlib pillow markdown playwright

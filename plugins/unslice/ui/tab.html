@@ -1,0 +1,34 @@
+<section id="p-unslice" class="hide">
+ <div class="card"><h2>Sliced file</h2>
+  <div class="drop" id="d-unslice"><b>Drop a sliced file here</b> (.gcode, .gcode.3mf, .ufp, .bgcode)<br>or click to choose</div>
+  <p class="hint">Unslice rebuilds the part from the printer's moves: a closed STL, then a STEP. Supports, skirts, brims and
+   prime towers are left out unless you tick them. <b>Experimental</b>: tested on generated G-code only so far.</p>
+ </div>
+ <div class="card"><h2>Options</h2>
+  <div class="row"><label>STEP from <select id="us-step">
+    <option value="auto">auto: layers if the part is stepped, else surface</option>
+    <option value="layers">layers (slabs: true planes and arcs)</option>
+    <option value="surface">surface (the toolbox's fitter on the mesh)</option>
+    <option value="faceted">faceted (exact triangles)</option></select></label></div>
+  <div class="row"><label><input type="checkbox" id="us-support"> keep support</label>
+   <label><input type="checkbox" id="us-brim"> keep skirt / brim</label>
+   <label><input type="checkbox" id="us-center" checked> move to the origin</label>
+   <label title="Save support, raft and wipe tower as separate bodies you can delete in CAD (skirt/brim are always saved separately)"><input type="checkbox" id="us-sup"> also export support as its own body</label>
+   <label title="Undo the elephant-foot, size and hole compensation the slicer wrote into the file"><input type="checkbox" id="us-comp" checked> undo slicer size compensation</label>
+   <label title="Engraved text and small notches in the STEP. keep: the printed layers, exact but stepped. fill: filled in, like Texture = peaks fills a grip, smooth and light. recognise: a smooth surface fitted through the layers, engraving cut back in. The STL always keeps them as printed.">engraving <select id="us-engr"><option value="keep">keep (stepped)</option><option value="fill">fill (smooth)</option><option value="recognise">recognise (smooth + text)</option></select></label></div>
+  <div class="row"><label>Only objects named <input type="text" id="us-object" placeholder="all" size="14"></label>
+   <label>Plate <input type="number" id="us-plate" value="0" min="0" step="1" style="width:60px"></label></div>
+  <details><summary>Advanced</summary>
+   <div class="row"><label>Area from <select id="us-method"><option value="auto">auto</option><option value="walls">outer walls</option>
+     <option value="everything">every line (unlabelled G-code)</option></select></label>
+    <label>Grid <input type="number" id="us-res" value="0" min="0" step="0.05" style="width:70px"> mm (0 = auto)</label></div>
+   <div class="row"><label>STL triangles <input type="number" id="us-faces" value="100000" min="0" step="10000" style="width:100px"></label>
+    <label>Surface fitter <select id="us-engine"><option>classic</option><option>auto</option><option>ladder</option></select></label></div>
+  </details>
+ </div>
+ <div class="card"><div class="go"><button class="btn" id="b-unslice" onclick="runUnslice()" disabled>Unslice</button><button class="btn cx hide" id="x-unslice" onclick="cancelJob('unslice')">Cancel</button><span class="hint" id="f-unslice">No file chosen</span></div>
+  <div class="alive" id="al-unslice"></div>
+  <div class="bar"><i id="bar-unslice"></i></div><pre id="log-unslice"></pre>
+  <div class="result" id="res-unslice"></div>
+  <p class="hint">The STL is saved beside the STEP, as <i>name</i>_unsliced.stl.</p></div>
+</section>

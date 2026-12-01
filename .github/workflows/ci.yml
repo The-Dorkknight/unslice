@@ -1,0 +1,17 @@
+# Required Notice: Copyright Matthew Armstrong (https://github.com/The-Dorkknight)
+# Licensed under the PolyForm Noncommercial License 1.0.0. No warranty.
+name: tests
+on: [push, pull_request, workflow_dispatch]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: Libraries the toolbox installs
+        run: pip install "cadquery-ocp>=8.0,<9" "trimesh>=4.0" numpy "scipy>=1.10" "rtree>=1.0" "pyfqmr>=0.2" "mapbox-earcut>=1.0" "shapely>=2.0" "networkx>=3.0" "psutil>=5.9" "opencv-python-headless>=4.7" "segno>=1.5"
+      - name: Twoo STEP CAD Toolbox (tests that need it are skipped if it cannot be fetched)
+        run: git clone --depth 1 https://github.com/The-Dorkknight/twoo-step-cad-toolbox ../twoo-step-cad-toolbox || echo "toolbox not available"
+      - name: Tests
+        run: TWOO_STEP_DIR=$(cd .. && pwd)/twoo-step-cad-toolbox python -m unittest discover -s tests -v
