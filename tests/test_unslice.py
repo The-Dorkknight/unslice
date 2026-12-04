@@ -401,6 +401,85 @@ class LayersPlan(unittest.TestCase):
         self.assertLess(f["faces"], 120)                                   # as printed: 40 layers x 4 sides and more
         self.assertLess(f["max_dev"], 0.6)
 
+    def _thread_stack(self, hand=1, starts=1, pitch=1.25, major=8.0, n=50, h=0.2, shape="thread"):
+        from collections import namedtuple
+        from shapely.geometry import Point, Polygon
+        Lyr = namedtuple("Lyr", "z h")
+        minor = major - 1.2268 * pitch
+        layers, geoms = [], []
+        for i in range(n):
+            z = (i + 0.5) * h
+            if shape == "thread":
+                pts = []
+                for k in range(360):
+                    th = 2 * math.pi * k / 360
+                    s = ((starts * th - hand * 2 * math.pi * z / pitch) / (2 * math.pi)) % 1.0
+                    v = 1 - abs(2 * s - 1)
+                    r = minor / 2 + (major - minor) / 2 * min(1.0, max(0.0, (v - 0.125) / 0.75))
+                    pts.append((50 + r * math.cos(th), 50 + r * math.sin(th)))
+                g = Polygon(pts)
+            elif shape == "hex":
+                g = Polygon([(50 + 6 * math.cos(math.radians(60 * k)), 50 + 6 * math.sin(math.radians(60 * k)))
+                             for k in range(6)])
+            else:
+                g = Point(50, 50).buffer(4, 128)
+            layers.append(Lyr(round((i + 1) * h, 6), h))
+            geoms.append(g)
+        return layers, geoms
+
+    def test_threads_found_with_size_pitch_and_hand(self):
+        sys.path.insert(0, os.path.join(REPO, "plugins"))
+        from unslice import threads
+        for hand, name in ((1, "right"), (-1, "left")):
+            found = threads.detect(*self._thread_stack(hand=hand))
+            self.assertEqual(len(found), 1, name)
+            t = found[0]
+            self.assertEqual(t["hand"], name)
+            self.assertEqual(t["kind"], "external")
+            self.assertAlmostEqual(t["pitch"], 1.25, delta=0.02)
+            self.assertAlmostEqual(t["major"], 8.0, delta=0.1)
+            self.assertAlmostEqual(t["minor"], 8.0 - 1.2268 * 1.25, delta=0.1)
+            self.assertEqual(t["standard"]["name"], "M8")
+            self.assertEqual(t["starts"], 1)
+        two = threads.detect(*self._thread_stack(starts=2, pitch=1.5, major=12.0))[0]
+        self.assertEqual(two["starts"], 2)
+        self.assertAlmostEqual(two["pitch"], 1.5, delta=0.03)                # pitch, not lead
+        self.assertAlmostEqual(two["lead"], 3.0, delta=0.06)
+
+    def test_threads_not_found_on_hexes_holes_or_engraving(self):
+        sys.path.insert(0, os.path.join(REPO, "plugins"))
+        from unslice import threads
+        self.assertEqual(threads.detect(*self._thread_stack(shape="hex")), [])     # deep enough, never turns
+        self.assertEqual(threads.detect(*self._thread_stack(shape="circle")), [])  # turns, but nothing to see
+        layers, geoms = self._bar_layers()                                          # the engraved, leaning bar
+        self.assertEqual(threads.detect(layers, geoms), [])
+
+    def test_threads_become_plain_cylinders_on_request(self):
+        sys.path.insert(0, os.path.join(REPO, "plugins"))
+        from unslice import threads
+        layers, geoms = self._thread_stack()
+        found = threads.detect(layers, geoms)
+        out = threads.as_cylinders(geoms, found)
+        for i in found[0]["layers"]:
+            g = out[i]
+            r = math.sqrt(g.area / math.pi)
+            self.assertAlmostEqual(r, found[0]["major"] / 2, delta=0.01)          # outside thread: major diameter
+
+    @NEEDS_TOOLBOX
+    def test_threads_marked_in_the_step(self):
+        out = os.path.join(TMP, "bolt_marked.step")
+        r = subprocess.run([sys.executable, os.path.join(TOOLBOX, "run_tostep.py"), "unslice", gfile("bolt", "cura"),
+                            out, "--step", "layers", "--threads", "mark"], capture_output=True, text=True,
+                           env=dict(os.environ, TOSTEP_PLUGIN_PATH=os.path.join(REPO, "plugins")), timeout=600)
+        self.assertEqual(r.returncode, 0, r.stdout[-2000:] + r.stderr[-2000:])
+        self.assertIn("close to M8 x 1.25 external thread, right-hand", r.stdout + r.stderr)
+        text = read(out, "rb").decode("latin-1")
+        self.assertIn("(Unslice): M8 x 1.25 RH external", text)                      # the part, named
+        self.assertRegex(text.replace("\n", ""), r"PRODUCT\(\s*'Thread 1: M8 x 1\.25 RH external, major")
+        self.assertIn("FILE_DESCRIPTION(('Rebuilt by Unslice", text)
+        self.assertGreaterEqual(text.count("CIRCLE("), 4)
+        self.assertTrue(os.path.exists(os.path.join(TMP, "bolt_marked_threads.txt")))
+
     def test_heartbeat_times_each_step_on_its_own(self):
         sys.path.insert(0, os.path.join(REPO, "plugins"))
         from unslice import rebuild

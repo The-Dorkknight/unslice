@@ -1,4 +1,4 @@
-**WORK IN PROGRESS: MANY FEATURES MAY BE BROKEN** (version 0.2.7-wip, experimental)
+**WORK IN PROGRESS: MANY FEATURES MAY BE BROKEN** (version 0.2.8-wip, experimental)
 
 # Unslice
 
@@ -96,6 +96,8 @@ python run_tostep.py unslice part.gcode out.step --step surface --support
 | keep support / keep skirt, brim | Draw those lines into the part as well. |
 | move to the origin | The footprint centred on X0 Y0, the bottom at Z0 (the bed position is written in the log). Off: the part stays where it was on the bed. |
 | undo slicer size compensation | On by default: where the file records elephant-foot, XY size, contour or hole compensation, the part comes back at the size it was designed (layers route). |
+| engraving | *keep* (default): every printed layer, exact and stepped. *fill*: engraving up to 1.2 mm deep filled, smooth. *recognise*: a smooth surface fitted through the layers, engraving deeper than 0.3 mm cut back in. |
+| threads | *mark* (default): screw threads printed standing up are found by their steady turn from layer to layer, listed in `..._threads.txt`, and marked in the STEP as a named construction body per thread (major and minor circles at both ends and the axis; the name gives the nearest standard size, hand, pitch and diameters). *mark + plain cylinder*: the same, and the threaded stretch becomes a plain cylinder (outside threads at the major diameter, holes at the minor) ready for your CAD program's thread tool. *off*. |
 | only objects named | Rebuild the objects whose name contains this text. |
 | plate | For a 3MF with several sliced plates (0 = the first). |
 | Area from (advanced) | *outer walls* (exact, needs labels) or *every line* (unlabelled G-code; gaps under 50 mm² filled). |
@@ -121,6 +123,7 @@ the numerals 10-70 engraved into its curved face. The layers route rebuilds it i
 the STL) as one valid solid of 5,721 faces, 0.001 mm mean and 0.097 mm worst from the printed outlines, volume within
 0.01 % of what the layers hold. The arm comes out as its printed layers, 0.2 mm steps with the numerals crisp, because a
 smooth loft over it would have to skip the layers the numerals are in (0.2.5-wip). The STEP is large (21.5 MB).
+
 **Step recognition (0.2.7-wip):** `recognise` reads the layers as samples of a smooth surface, fits it, and cuts the
 engraving back in: about 2 min, one valid solid, smooth arm with the numerals kept (16 of 16 on the overhang test).
 
@@ -128,8 +131,17 @@ engraving back in: about 2 min, one valid solid, smooth arm with the numerals ke
 ![Close-up: "10" cut back in on a tangent plane, "20" as the printed layers](docs/images/recognise-numerals.webp)
 
 **Engraving option (0.2.6-wip):** `keep` (default) gives that stepped, crisp result. `fill` fills engraving up to 1.2 mm
-deep first and builds a smooth arm: about 40 s, 13 MB, 1,170 faces, numerals gone. Choose it in the drop-down or with
+deep first and builds a smooth arm: about 40 s, 13.1 MB, 1,002 faces, numerals gone. Choose it in the drop-down or with
 `--engraving fill`.
+**Threads (0.2.8-wip):** on two generated parts, an M8 x 1.25 bolt on a base and a block with an M10 x 1.5 threaded hole,
+both are found in about 0.04 s, with the right size, pitch and hand (major 8.00 / minor 6.46 mm and 10.00 / 8.37 mm;
+each layer turned 57.9 and 48.1 degrees; leftover 0.007 and 0.004 mm rms). With *mark + plain cylinder* the bolt comes
+back as 8 faces with a true 8.000 mm cylinder and the block as 7 faces with a true 8.37 mm bore, ready for a thread tool.
+No thread was found on the engraved overhang arm, a hex or a plain hole. **Not yet tried on a real printed thread.**
+The question that started this came from Wei Bin on DEV: how would the step rule tell a thread from engraving?
+
+![Thread detection on the generated M8 bolt](docs/images/thread-detect.webp)
+
 Before 0.2.3 the same file took about 24 minutes, because the layers route gave up and the toolbox fitted surfaces to
 the mesh instead.
 

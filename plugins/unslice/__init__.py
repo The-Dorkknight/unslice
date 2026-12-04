@@ -15,8 +15,8 @@ from __future__ import annotations
 import os
 import time
 
-__version__ = "0.2.7-wip"
-__build_date__ = "2026-12-01 21:10"
+__version__ = "0.2.8-wip"
+__build_date__ = "2026-12-03 22:30"
 
 
 def _opts(p):
@@ -39,6 +39,36 @@ def _shift(plan, prep, opts):
     return (-(min(xs0) + max(xs1)) / 2, -(min(ys0) + max(ys1)) / 2, -(L0.z - L0.h))
 
 
+def _report_threads(job, rep, found, thr_mode, layers_route):
+    """Write what was found beside the part, and into the STEP itself (named sketch circles and axis per thread)."""
+    from . import stepper, threads
+    sh = rep.shift or (0.0, 0.0, 0.0)
+    base = os.path.splitext(job.out)[0]
+    lines = ["Threads found by Unslice %s in %s" % (__version__, os.path.basename(job.src)),
+             "(coordinates as in the STEP and STL; diameters are what was printed, averaged over the threaded "
+             "stretch: printed threads usually come out a little small, so the nearest standard size is given too)", ""]
+    for t in found:
+        lines.append("Thread %d: %s" % (t["index"], threads.describe(t, sh)))
+    txt = base + "_threads.txt"
+    try:
+        with open(txt, "w", encoding="utf-8") as fh:
+            fh.write("\n".join(lines) + "\n")
+        rep.notes.append("%d thread(s) found; listed in %s" % (len(found), os.path.basename(txt)))
+    except OSError as e:
+        job.log("Could not write %s: %s" % (txt, e))
+    if thr_mode == "cylinder" and layers_route:
+        rep.notes.append("Threaded stretches were replaced by plain cylinders in the STEP (outside threads at the major "
+                         "diameter, holes at the minor diameter) so a CAD thread tool can be put on them; the STL keeps "
+                         "the printed threads.")
+    ok, msg = stepper.mark_threads(job.out, found, sh, "%s (Unslice): %s" % (
+        os.path.splitext(os.path.basename(job.src))[0], "; ".join(threads.short_name(t) for t in found)), log=job.log)
+    if ok:
+        rep.notes.append("Each thread is marked in the STEP as a named construction body: major and minor circles at "
+                         "both ends and the axis line.")
+    else:
+        job.log("Threads were not marked in the STEP (%s); the part is unchanged" % msg)
+
+
 def run(job):
     from tostep.core.job import UserError
     from . import bodies, compensation, readers, rebuild, slabs, stepper
@@ -55,6 +85,16 @@ def run(job):
     rep = prep.rep
     mode = p.get("step") or "auto"
     step_p = lambda f: job.progress(0.6 + 0.4 * f)  # noqa: E731
+    thr_mode = p.get("threads") or "mark"
+    found = None                                    # threads.py: filled in while the layers are planned
+
+    def thread_hook(ls, gs):
+        nonlocal found
+        from . import threads
+        found = threads.detect(ls, gs, log=job.log) if thr_mode != "off" else []
+        if found and thr_mode == "cylinder":
+            return threads.as_cylinders(gs, found, log=job.log)
+        return gs
     done = False
     stl_done = False
     if mode in ("auto", "layers"):
@@ -70,7 +110,8 @@ def run(job):
                           grid=None if walls else prep.grid, comp=comp,
                           loft_tol=float(os.environ.get("UNSLICE_LOFT_TOL") or (0.004 if p.get("engraving") in ("fill", "cut") else 0.02)),
                           fill=float(p.get("engraving_depth") or 1.2) if p.get("engraving") in ("fill", "cut", "recognise") else None,
-                          recognise=0.3 if p.get("engraving") == "recognise" else None)
+                          recognise=0.3 if p.get("engraving") == "recognise" else None,
+                          adjust=thread_hook)
         if plan:
             shift = _shift(plan, prep, opts)
             extra = {}
@@ -147,6 +188,15 @@ def run(job):
     for name, what, stl_p, step_p_ in extra:
         rep.notes.append("Extra body '%s' (%s) saved beside the part: %s%s" % (
             name, what, os.path.basename(stl_p), " and " + os.path.basename(step_p_) if step_p_ else ""))
+    if found is None and thr_mode != "off":       # the layers were not planned (surface route chosen): look now
+        from . import threads
+        gs = []
+        for k, L in enumerate(prep.layers):
+            g = slabs.layer_geometry(L, grid=None if rep.method == "walls" else prep.grid)
+            gs.append(g)
+        found = threads.detect(prep.layers, gs, log=job.log)
+    if found:
+        _report_threads(job, rep, found, thr_mode, done)
     rep.step = job.out
     rep.layers_used = []
     rep.grid = None

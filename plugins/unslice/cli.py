@@ -22,6 +22,9 @@ def add_arguments(ap):
                     help="also save support, raft, wipe tower and unnamed lines as separate STL bodies")
     ap.add_argument("--keep-compensation", action="store_true",
                     help="do not undo the slicer's size compensation (elephant foot, horizontal expansion)")
+    ap.add_argument("--threads", choices=["mark", "cylinder", "off"], default="mark",
+                    help="screw threads printed standing up: mark them in the STEP and a _threads.txt file (default), "
+                         "also make the threaded stretch a plain cylinder for a CAD thread tool (cylinder), or off")
     ap.add_argument("--engraving", choices=["keep", "fill", "recognise", "cut"], default="keep",
                     help="engraved text, small notches and layer steps in the STEP: keep (stepped, exact), fill (smooth, "
                          "engraving filled) or recognise (smooth faces fitted through the layers, engraving cut back in); "
@@ -33,7 +36,7 @@ def params_from_args(a, output):
     stem = os.path.splitext(output)[0]
     return {"step": a.step, "engine": a.engine, "method": a.method, "include_support": a.support,
             "include_brim": a.brim, "object": a.object, "plate": a.plate, "recenter": not a.keep_position,
-            "resolution": a.resolution, "undo_compensation": not a.keep_compensation, "export_support": a.support_body, "engraving": a.engraving, "faces": a.faces, "stl_out": a.stl or stem + ".stl"}
+            "resolution": a.resolution, "undo_compensation": not a.keep_compensation, "export_support": a.support_body, "engraving": a.engraving, "threads": a.threads, "faces": a.faces, "stl_out": a.stl or stem + ".stl"}
 
 
 def defaults_for(argv):

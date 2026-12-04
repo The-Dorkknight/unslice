@@ -285,7 +285,7 @@ def _pieces(layers, geoms, tol, loft_tol, topology, base=0):
 
 
 def plan(layers, tol=0.05, max_slabs=60, log=lambda s: None, loft_tol=0.02, grid=None, comp=None, fill_holes=50.0, keep_islands=False,
-         fill=None, recognise=None):
+         fill=None, recognise=None, adjust=None):
     """The pieces of the solid, bottom to top: {"kind": "extrude", "z0", "h", "geom"} for runs of layers with one
     outline, {"kind": "loft", "sections": [(z, geom)]} for runs whose single outline changes smoothly (a cone, a
     chamfer, a dome). `comp(is_first_layer) -> (outer, hole)` undoes the slicer's size compensation. None when the part cannot be built this way (a layer without a closed outer wall, islands
@@ -301,6 +301,8 @@ def plan(layers, tol=0.05, max_slabs=60, log=lambda s: None, loft_tol=0.02, grid
     if comp is not None:                          # undo the slicer's size compensation (compensation.py)
         from . import compensation
         geoms = [compensation.undo(g, *comp(i == 0)) for i, g in enumerate(geoms)]
+    if adjust is not None:                        # e.g. threads.py: find threads, or turn them into plain cylinders
+        geoms = adjust(layers, geoms)
     topology = _topology
     if fill and recognise is None:                # engraving filled: smooth outlines, matched corners for lofting
         done = [fill_engraving(g, fill) for g in geoms]

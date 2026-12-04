@@ -1,7 +1,7 @@
 <!-- Required Notice: Copyright Matthew Armstrong (https://github.com/The-Dorkknight) -->
 <!-- Licensed under the PolyForm Noncommercial License 1.0.0. No warranty. -->
 
-**WORK IN PROGRESS: MANY FEATURES MAY BE BROKEN** (0.2.7-wip)
+**WORK IN PROGRESS: MANY FEATURES MAY BE BROKEN** (0.2.8-wip)
 
 # How Unslice works, in plain English
 
@@ -81,3 +81,15 @@ printed layer lacks more than 0.15 mm below the fitted surface (and deeper than 
 back in, first as a few flat cuts along the face (like a CAD extrude-cut), and if that does not match the printed
 layers, as the printed layers themselves. Only runs whose smooth outline is a single convex shape without holes are
 fitted; everything else is built as in keep. The result is checked against the printed layers to three layer heights.
+
+## Threads
+
+A screw thread printed standing up looks, layer by layer, like the same lumpy circle turned a little further each
+layer: one layer up, it has turned by 360 degrees x layer height / lead. Engraving, a knurl, a hex or a slot never turn
+at a steady rate. Unslice follows every round-ish loop up through the layers, measures how far each layer has to be
+turned to match the one below, and calls it a thread only if that turn is steady, the match is close and the profile is
+deep enough. It then reports what you would model the thread from in CAD: the axis, the outside (major) and root
+(minor) diameters, the pitch, the hand and the nearest standard size, in a text file beside the part and inside the
+STEP as a named construction body (circles and axis). With *mark + plain cylinder* the threaded stretch is also
+rebuilt as a plain cylinder, so your CAD program's thread tool can be put straight on it. Threads printed lying down
+are not looked for: their profile is in each layer's outline and stays as printed.

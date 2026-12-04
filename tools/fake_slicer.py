@@ -55,7 +55,38 @@ def shape_tee(z):
     return box(95, 105, 125, 115)
 
 
-SHAPES = {"box_hole": (shape_box_hole, 10.0), "cone": (shape_cone, 15.0), "tee": (shape_tee, 10.0)}
+def _thread_ring(cx, cy, z, major, minor, pitch, z0=0.0, hand=1, n=360):
+    """A thread cut at height z: its profile wrapped once round the axis (ISO-like: flat crest 1/8, flat root 1/4).
+    Right hand (hand=1): the crest turns anticlockwise, seen from above, as z goes up."""
+    pts = []
+    for k in range(n):
+        th = 2 * math.pi * k / n
+        s = ((th - hand * 2 * math.pi * (z - z0) / pitch) / (2 * math.pi)) % 1.0
+        v = 1 - abs(2 * s - 1)
+        f = min(1.0, max(0.0, (v - 0.125) / 0.75))
+        r = minor / 2 + (major - minor) / 2 * f
+        pts.append((cx + r * math.cos(th), cy + r * math.sin(th)))
+    return Polygon(pts)
+
+
+def shape_bolt(z):
+    """An M8 x 1.25 right-hand threaded rod, 12 mm long, standing on a 16 x 16 x 2 mm square base."""
+    if z > 14.0 + 1e-9:
+        return None
+    if z <= 2.0 + 1e-9:
+        return box(102, 102, 118, 118)
+    return _thread_ring(110, 110, z, 8.0, 8.0 - 1.2268 * 1.25, 1.25)
+
+
+def shape_nut_block(z):
+    """A 24 x 24 x 12 mm block with an M10 x 1.5 right-hand threaded hole through it."""
+    if z > 12.0 + 1e-9:
+        return None
+    return box(98, 98, 122, 122).difference(_thread_ring(110, 110, z, 10.0, 10.0 - 1.0825 * 1.5, 1.5))
+
+
+SHAPES = {"box_hole": (shape_box_hole, 10.0), "cone": (shape_cone, 15.0), "tee": (shape_tee, 10.0),
+          "bolt": (shape_bolt, 14.0), "nut_block": (shape_nut_block, 12.0)}
 
 
 def true_volume(name, h=0.2, first=0.2):

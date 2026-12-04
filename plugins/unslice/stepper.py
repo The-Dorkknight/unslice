@@ -130,3 +130,26 @@ def _run_process(make_cmd, spec_obj, out, log, progress, quiet_limit):
     LAST_FACTS.clear()
     LAST_FACTS.update(state["facts"])
     return True, state["summary"] or "done"
+
+
+def mark_threads(step_out, found, shift, part_name, log=lambda s: None, quiet_limit=None):
+    """Name the part and add one named construction body per thread (threadmark.py) to a finished STEP, in a
+    worker process. Keeps LAST_FACTS (they describe the part). Returns (ok, message)."""
+    from . import threads as _t
+    quiet_limit = QUIET_LIMIT if quiet_limit is None else quiet_limit
+    spec = {"out": step_out, "part_name": part_name, "threads": [
+        {"name": "Thread %d: %s, major %.2f, minor %.2f, pitch %.3f, Z%.2f-%.2f, axis X%.2f Y%.2f" % (
+            t["index"], _t.short_name(t), t["major"], t["minor"], t["pitch"], t["z0"] + shift[2], t["z1"] + shift[2],
+            t["centre"][0] + shift[0], t["centre"][1] + shift[1]),
+         "centre": [t["centre"][0] + shift[0], t["centre"][1] + shift[1]],
+         "z0": t["z0"] + shift[2], "z1": t["z1"] + shift[2], "major": t["major"], "minor": t["minor"]} for t in found]}
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    boot = ("import sys; sys.path.insert(0, %r); sys.path.insert(0, %r); from unslice import threadmark; "
+            "sys.exit(threadmark.main(sys.argv[1]))" % (toolbox_root(), here))
+    keep = dict(LAST_FACTS)
+    try:
+        return _run_process(lambda spec_path: [sys.executable, "-E", "-s", "-u", "-c", boot, spec_path], spec, step_out,
+                            log, lambda f: None, quiet_limit)
+    finally:
+        LAST_FACTS.clear()
+        LAST_FACTS.update(keep)

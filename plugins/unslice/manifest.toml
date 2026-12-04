@@ -4,7 +4,7 @@
 contract = 1
 id = "unslice"
 name = "Unslice"
-version = "0.2.7-wip"
+version = "0.2.8-wip"
 status = "experimental"
 summary = "Rebuilds the part from a sliced file (G-code, Bambu/Orca 3MF, Cura UFP, Prusa bgcode) as a closed STL and a STEP solid. EXPERIMENTAL: tested on generated G-code only."
 kind = "unslice"
@@ -127,6 +127,13 @@ type = "float"
 default = 1.2
 help = "With engraving = fill: notches up to this deep (mm) count as engraving; deeper ones are part of the shape."
 advanced = true
+
+[[params]]
+name = "threads"
+type = "choice"
+choices = ["mark", "cylinder", "off"]
+default = "mark"
+help = "Screw threads printed standing up (found by their steady turn from layer to layer). mark: listed in a _threads.txt file and marked in the STEP as a named construction body per thread (major and minor circles at both ends, the axis, the pitch and nearest standard size in its name); cylinder: the same, and the threaded stretch becomes a plain cylinder (outside threads at the major diameter, holes at the minor) ready for a CAD thread tool; off: not looked for."
 
 [[params]]
 name = "undo_compensation"

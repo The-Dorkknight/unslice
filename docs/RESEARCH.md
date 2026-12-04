@@ -469,3 +469,45 @@ numerals cut back in, 0.54 mm worst, about 2 min.
 Open: 4 of 16 numerals still fall back to printed layers (the "20", and three on the steeper upper arm), which costs
 about 30 s and most of the faces; recognise is slower than keep on this part (2 min against 70 s) because of the cuts and
 the top of the part, which is built as printed; STEP 16.9 MB with faces unmerged; one Cura file only.
+
+
+## 0.2.8-wip: thread detection (credit: Wei Bin's question on DEV)
+
+Asked in the comments on the DEV post (Wei Bin, 3 December 2026): on a threaded part the profile is a repeating step
+that moves every layer; how does the 0.25 mm split rule tell a designed thread flank from engraving to cut back in? And
+then: how much angular drift still counts as a thread? Honest answer at the time: it didn't. Step recognition would
+either smooth a thread away or split it into pieces too short to fit, and fill mode would fill the grooves (shallower
+than its 1.2 mm limit).
+
+**The signature.** An upright helix cut at height z is the thread's profile wrapped once round the axis (n times for
+n starts); one layer up it has turned by 2 pi h / lead. So each layer is lined up with the one below by rotation alone:
+the radius-by-angle curves about the run's common centre (the per-layer centroid wobbles with the thread, the mean over
+whole turns does not) are cross-correlated round the circle (FFT), the peak refined with a parabola, the search limited
+to |d| < pi / starts because an n-start thread repeats every 360/n degrees.
+
+**The tolerances, in millimetres at the crest radius** (the same angle error matters more on a big thread): cumulative
+angle within 0.2 mm of a straight line in height (about half a line width; per layer the angle may wobble, the drift may
+not); turned onto the layer below, a match to 0.08 mm rms (the outline noise on the overhang test is 0.02-0.045 mm);
+at least 1 degree per layer; profile at least 0.2 mm deep; at least 1.5 pitches tall; pitch 0.2-12 mm. Diameters are
+the 98th and 2nd percentile radius per layer, median over the run (robust to a stray vertex).
+
+**Results (generated parts, Cura dialect, 0.2 mm layers).** M8 x 1.25 bolt: 60 layers, 57.9 deg per layer, steady to
+0.13 mm, leftover 0.007 mm rms, major 8.00 / minor 6.46, pitch 1.250, right-hand, "close to M8 x 1.25". M10 x 1.5 hole:
+59 layers, 48.1 deg, 0.08 mm, 0.004 mm rms, 10.00 / 8.37, 1.500, right-hand. Synthetic stacks: left-hand found as left;
+a two-start 12 mm thread gives starts 2, pitch 1.50, lead 3.00. Not found: a hex (deep enough but never turns), a plain
+hole (turns, nothing to see), the engraved leaning bar and the real overhang arm. Detection costs about 0.04 s.
+
+**What goes into the STEP.** Not a modelled helix: CAD thread tools do that properly and users would rather choose the
+standard themselves. Instead the STEP carries what you'd model it from: a named construction body per thread (major and
+minor circles at both ends, the axis line; XCAF names and an orange curve colour), the part named with the threads it
+has, and the same text in the file header. The marked file is accepted only if it reads back as the same solid (count,
+bounding box, volume to 0.1 %; the first try compared volume to 1e-6 and failed on the M10 block, because volume
+integration over curved faces varies by about 0.03 % between two writes of the same shape).
+
+**Cylinder mode.** Replacing the threaded loop by a circle before planning turns the stretch into same-outline layers,
+so it becomes one extruded slab with a true cylinder face (bolt: 8 faces, r = 4.000; block: 7 faces, r = 4.183). Fusion's
+and FreeCAD's thread tools pick their size from such a face (major for outside threads, minor for holes).
+
+**Open:** no real printed thread yet; threads printed lying down not handled; tapered (pipe) threads would fail the
+common-centre and steady-depth assumptions; very fine pitches near two layer heights alias (the turn per layer nears
+180/starts degrees); marker bodies not yet opened in FreeCAD or Fusion.

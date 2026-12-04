@@ -5,6 +5,36 @@
 
 All notable changes. Versions follow [semantic versioning](https://semver.org); `-wip` means work in progress.
 
+## 0.2.8-wip — 2026-12-03
+- **New: thread detection (`threads` option: mark, cylinder, off; default mark).** New module `threads.py`: every
+  round-ish loop of every layer (outsides and holes, after the slicer's size tweaks are undone) is followed up through
+  the layers; about the run's common centre each becomes a radius-by-angle curve, and each layer is lined up with the one
+  below by rotation alone (circular cross-correlation). A thread turns by the same angle every layer, so it must pass all
+  of: profile at least 0.2 mm deep; at least 1.5 pitches tall; turning at least 1 degree per layer (a hex never turns);
+  cumulative angle within 0.2 mm (at the crest radius) of a straight line; turned onto the layer below, a match to
+  0.08 mm rms. Reported: axis, major and minor diameters (98th and 2nd percentile radius, median over the layers), pitch
+  from the turning rate, lead, number of starts (strongest low harmonic round the loop), hand, and the nearest ISO metric
+  or unified size (pitch within 8 %, diameter within 7 % or 0.45 mm). Upright threads only.
+- **Marked in the STEP** (new worker `threadmark.py`, run after the part is written and checked): the part is named
+  "<file> (Unslice): M8 x 1.25 RH external ..."; each thread gets a separate named construction body (major and minor
+  circles at both ends, the axis line, orange where colours are read) named with its size, pitch, diameters, height range
+  and axis; the same lines go into the STEP header (FILE_DESCRIPTION) and a `..._threads.txt` beside the part. If the
+  part read back is not the same solid (count, box, volume to 0.1 %), the unmarked file is kept.
+- **`cylinder` mode** replaces each threaded loop with a circle on its axis before the part is planned (outside threads
+  at the major diameter, holes at the minor), so the threaded stretch is one true cylinder face for a CAD thread tool.
+  The STL keeps the printed thread.
+- `slabs.plan(adjust=...)` hook (detection and replacement happen on the outlines the plan already makes);
+  `stepper.mark_threads`; `fake_slicer.py` gains `bolt` (M8 x 1.25 on a base) and `nut_block` (M10 x 1.5 hole).
+- Results on the generated parts: both threads found in about 0.04 s with the right size, pitch and hand; cylinder mode
+  gives 8 and 7 faces with true cylinders of 8.000 and 8.366 mm. No false thread on the overhang test, a hex or a plain hole.
+- Credit: the question that led here ("how does the step rule tell a thread flank from engraving, and how much angular
+  drift still counts as a thread?") was asked by Wei Bin in the comments on the DEV post.
+- Fix: the 0.2.6-wip entry below gave fill mode as 1,170 faces and 13 MB; the shipped fill makes 1,002 faces and 13.1 MB
+  (1,170 was from an earlier run with looser loft sampling).
+- Tests: 49, all passing (new: threads found with size, pitch, hand, left-hand and two-start; not found on a hex, a plain
+  hole or the engraved bar; cylinders on request; the bolt marked end to end in a real STEP). Not tried on a real printed
+  thread, other slicers, a 7th-gen i3, Windows or Mac; marker bodies not yet opened in FreeCAD or Fusion.
+
 ## 0.2.7-wip — 2026-12-01
 - **New engraving option `recognise` (step recognition)**, asked for after 0.2.6 still came out stepped. A printed
   layer is the part cut through the middle of that layer, so the steps are only the way each sample is drawn. New
