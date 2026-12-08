@@ -1,7 +1,7 @@
 <!-- Required Notice: Copyright Matthew Armstrong (https://github.com/The-Dorkknight) -->
 <!-- Licensed under the PolyForm Noncommercial License 1.0.0. No warranty. -->
 
-**WORK IN PROGRESS: MANY FEATURES MAY BE BROKEN** (0.2.8-wip)
+**WORK IN PROGRESS: MANY FEATURES MAY BE BROKEN** (0.3.4-wip)
 
 # How Unslice works, in plain English
 
@@ -93,3 +93,62 @@ deep enough. It then reports what you would model the thread from in CAD: the ax
 STEP as a named construction body (circles and axis). With *mark + plain cylinder* the threaded stretch is also
 rebuilt as a plain cylinder, so your CAD program's thread tool can be put straight on it. Threads printed lying down
 are not looked for: their profile is in each layer's outline and stays as printed.
+
+## STL only, and why organic parts are slow (0.2.9-wip)
+
+A STEP solid is made of faces with real shapes: planes, cylinders, smooth patches. Unslice is quick when the part is
+made of those already (a bracket: slabs and slopes). A figure or a sculpt is not: every layer is a different blob, so
+the only way to a STEP is to fit smooth patches over the whole mesh, which is the toolbox's surface fitter, and that
+can take an hour on a slow computer.
+
+So there is now a second button, **STL only (fast)**. It reads the layers exactly as before, builds the closed mesh,
+and stops: no STEP is tried. For an organic part that is usually what you want anyway (reprint it, or edit it in
+Blender or Meshmixer).
+
+And in *auto* mode, Unslice now notices sooner when it is wasting its time: if stacking the layers of a part would make
+more than 12,000 faces, or the first 20 layers take long enough that the whole lot would need more than 4 minutes,
+it stops trying the layers route, says the part looks organic, and points you at the STL-only button.
+
+## CNC routers and lasers (0.3.0-wip)
+
+A 3D printer builds a part up. A router and a laser take material away. So for those two Unslice works backwards from
+the other end: start with a sheet or a block, and take away everything the tool touched.
+
+**Which machine?** The same letters mean different things. On a printer, E is plastic and Z is the layer. On a router,
+Z is how deep the bit went and S is spindle speed (thousands). On a laser, S is beam power (0 to 1000 or so) and Z
+hardly moves. Unslice reads the first part of the file and counts those signs. If the big switch on the tab says
+something different from what the file looks like, you get told, because a printer file read as a router file really
+does look wild.
+
+**Laser.** The beam burns a thin line. Where it goes round and comes back to where it started, hard enough, it is a
+cut; the part is inside it, minus half the beam width, because the beam eats that much of the edge. A cut inside a cut
+is a hole. Everything weaker or not closed is engraving; rows of raster engraving close up into a filled patch. Out come
+a DXF and an SVG drawing, and a STEP of the sheet at the thickness you type in (the G-code never says how thick the
+sheet was).
+
+**Router.** The file says where the tip of the bit went, never how wide the bit was. So you tell it (or it reads it
+from the CAM program's comments, which often name the tool), and it sweeps that bit along the path. With a flat bit
+cutting at fixed depths, each depth is a flat-bottomed cut, exact, with real circles where the bit went round. With a
+ball nose or a V-bit, or moves that slope, it carves a grid of heights instead: the STL is the true carved shape and the
+STEP is a staircase that never goes deeper than the bit did.
+
+## Choosing bodies (0.3.1-wip)
+
+Before anything is rebuilt, Unslice can read the moves and sort them into bodies: the objects the slicer named, or,
+if it named none, the pieces that sit apart on the bed (drawn from above on a half-millimetre grid; pieces that touch
+count as one). You untick the ones you don't want, and their moves are simply thrown away before the rebuild starts.
+It is cheap because nothing is built to make the list: a second or so for a plate. The numbering is the toolbox's, so
+body 3 is the same body every time you list the same file with the same settings.
+
+## One plug-in (0.3.2-wip)
+
+Everything Unslice does (3D printer, STL only, CNC router, laser, listing bodies) is one plug-in with one switch. The
+file name tells you which it made: `_unsliced.step`, `_unsliced.stl`, `_cnc.step`, `_laser.step`, `_bodies.json`, and
+any extra files (the STL, drawings, the threads list, support and brim bodies) sit beside it in the same folder.
+
+## Three ways to run it (0.3.3-wip)
+
+The tab you click is the same everywhere. Inside the toolbox, the toolbox shows it. On its own, a tiny web server on
+your computer shows it (the `Unslice-App` launchers), and on GitHub Pages your browser shows it and runs the Python
+itself, so your file never leaves your computer. Making a STEP needs the toolbox's engine; without it you still get
+the STL, the laser drawings, the carved CNC part and the body list.

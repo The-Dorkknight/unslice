@@ -511,3 +511,174 @@ and FreeCAD's thread tools pick their size from such a face (major for outside t
 **Open:** no real printed thread yet; threads printed lying down not handled; tapered (pipe) threads would fail the
 common-centre and steady-depth assumptions; very fine pitches near two layer heights alias (the turn per layer nears
 180/starts degrees); marker bodies not yet opened in FreeCAD or Fusion.
+
+## 0.2.9-wip: organic parts, and an STL-only mode (asked for after a 70-minute job)
+
+Trigger: an unknown G-code from a second-hand printer, probably a figure, took 70 minutes. Reproduced with a generated
+organic part (`fake_slicer.py blob`: 60 mm, lumpy, every layer different), on the 2-core cloud machine:
+
+| Stage (auto mode, before) | Time |
+|---|---|
+| Layers route: lofts tried smooth, ruled, then stacked, all rejected | about 130 s |
+| Then the failed run stacked: 280 slices, 56,095 faces, joining | many minutes (stopped after 8) |
+| Then the toolbox's surface fitter on the mesh | not reached; slow on organic meshes in its own right |
+| Mesh route alone (marching tetrahedra) | about 6 s; 17 s with thinning to 100,000 triangles and the adhesion body |
+
+So the STL was never the slow part. Two changes:
+
+1. **STL only** as its own plug-in (`unslice_stl`) and button, so the user can choose it before starting. A sibling
+   plug-in, not a parameter, because the toolbox decides the saved file name from the manifest's `[io] output`.
+   Toolbox rules met on the way: plug-in ids are lower-case letters, digits and `_` only (`unslice-stl` was refused);
+   a `[web]` section must name a tab (so the STL plug-in has none, and its button sits on Unslice's tab). Cost of the
+   latter: the toolbox's tab-side clean-up of `.gcode.3mf` stems is not applied, so the output may be named
+   `plate.gcode_unsliced.stl`.
+2. **Stop the layers attempt early in auto mode.** Tried in order:
+   - a fixed cap of 60 stacked layers: rejected, the real overhang arm stacks 163 layers in about 7 s and with the
+     cap fell to a 10-minute surface fit;
+   - a time projection from building the slices: did not trigger on the blob, because building is fast and joining is
+     slow;
+   - kept: a face limit (12,000; the arm's stack is about 5,700, the blob's 56,095) plus a projection from actually
+     joining the first 20 slices, scaled by n log n (tree fuse) x 1.5, against a 240 s budget. Blob: stops at once,
+     tip shown, mesh route. Arm in auto: "joined the first 20 of 163 slices in 0.2 s: about 7 s for the lot", layers
+     route kept, 89 s.
+
+**Not fixed, and why:** a STEP of an organic part is still slow, because it goes through the toolbox's surface fitter,
+which Unslice does not change. Ideas for later: a coarse faceted STEP from a decimated mesh (a few thousand triangles)
+as a fast "STEP for fixtures" option; measuring the fitter on a real figure on a 7th-gen i3.
+
+## 0.3.0-wip: CNC router and laser G-code (and three fixes from a real Bambu plate)
+
+**Why it fits.** A printer adds material; a router and a laser remove it. The printer route rebuilds a part from the
+area each layer covered; for removal machines the same idea runs the other way: stock minus everything the tool swept.
+Both are cheap where the printer route is not, because the tool's path is exact in the file and nothing has to be
+guessed about walls or infill.
+
+**What the G-code does not say, and so must be a setting:** a router's cutter diameter and shape (it lives in the CAM
+program and the machine's tool table); a laser's kerf and the sheet thickness. CAM comments often name the tool
+(Fusion: `(T1 D=6. CR=0. - flat end mill)`; Carbide Create: `(TOOL/MILL,6.35,...)`), so those are read, and the log says
+every time which value was used and where it came from.
+
+**Telling machines apart** (`machine.guess`, one pass over at most 400,000 lines): extrusion (E rising on G1 with X/Y)
+is decisive for a printer; then a score each for laser (M3/M4/M106 with S at most 1000, M4 dynamic power, burning moves
+with Z changing four times or fewer, program names in comments) and router (cutting moves below Z0, tool changes, S of
+3000 or more, CAM names). Correct on every generated file (Cura and Bambu printer files, the laser plate, the router
+plate, the V-groove). Mixed machines (a printer with a laser head on M106) score as laser, which is right for that job.
+
+**Laser, measured** (60 x 40 plate, R5 corners, two 8 mm holes cut twice, 20 x 8 raster block at 0.1 mm rows, a scored V):
+part area at kerf 0 / 0.15 / 0.3 matches the offset geometry to within 0.5 mm2 (0.13 at 0.15); two passes counted once;
+row spacing found as 0.100 mm; raster rows closed into one area (within 4 mm2 of 20 x 8 grown by the kerf). STEP volume
+within 0.01 %. Cut or engraving is decided by energy per mm (power x passes / feed), half the strongest closed path being
+the line; a vector-engraved outline at low power stays engraving. If a laser program offsets the path for kerf already,
+set the kerf to 0.
+
+**CNC, measured** (Fusion-style file: 6 mm flat end mill, R10 round pocket 3 deep in two steps, a 20 x 10 slot pocket 2
+deep, a pecked 6 mm hole and the 60 x 40 outline in three passes through 6 mm): exact route, six depths, one boolean
+cut of six extrude-cuts from the stock, frame dropped, 60.00 x 40.00 x 6.00 mm, volume +0.012 % of the true value;
+the round pocket and the hole are cylinder faces. Expected volume is checked band by band from the swept areas.
+
+**Height map** for everything the exact route can't do. Grid at most 4 million cells (16 MB), cell R/6 clamped to
+0.05-0.2 mm and coarsened to fit; the tool's shape as a small kernel of heights (flat 0; ball R - sqrt(R^2 - r^2);
+V-bit r / tan(angle/2)) applied with one in-place `minimum` per position, positions every half cell along the path.
+V-groove 1 mm deep, 40 mm long, 90 degrees: 41.04 mm3 removed against 41.05 true. The STEP is terraced (cut depths, or
+even steps for sloped tools) from contours of the height map, so it never cuts deeper than the tool; 40.6 mm3 removed.
+
+**3D surfaces, measured** (a 110 x 110 mm ball-nose dome, rows 0.5 mm apart, 40,600 moves): carving 300,123 tool
+positions took 3.4 s; the STL thinned to 100,000 triangles, closed. The first STEP (39 overlapping extrude-cuts, every
+contour through the toolbox's spline fitter) was killed for memory after 197 s. Now the material is stacked slabs
+between terrace heights (20 here), straight-edged, each cut only where the tool reached the slab's bottom, joined pair
+by pair: 69 s in all, 5,468 faces, 11.6 % more material than the carved STL. Fine for fixtures and checking fits; for a
+true 3D surface the STL is the answer.
+
+**Tried and dropped:** drawing the walls of the height-map mesh with the bottom ring clockwise (the walls and bottom
+faced in while the top faced out: a mesh that was "closed" to trimesh but had a volume 41 mm3 too big); a single
+terrace at each cut depth for a V-bit (a one-cell-wide groove has no area, so nothing was cut: sloped tools now get
+even terraces).
+
+**From the Raven Jewelry Set log** (a whole Bambu Studio plate, 846,203 lines, 80 x 170 mm, 0.2.8): (1) Bambu writes
+`; start printing object, unique label id: N`, which was not read, so the whole plate became one mesh; now one body per
+object. (2) The surface fitter ran over an hour (17,197 regions, 40-minute budget hit, then the sewing of 45,785 faces
+went quiet and was stopped, then a faceted retry): the log now says, before it starts, that the STL is already saved
+and the fitter may take an hour, and suggests one object at a time. (3) Thinning stopped at 1,023,720 of a 100,000
+target: the plain reduction must have opened the surface, so the lossless pass was kept. Not reproduced on generated
+plates (they thin to target); the target is now doubled until a result stays closed, and the log names the open edges.
+
+**Open:** real laser and router files; drilling cycles G81-G83; tabs; lead-ins that cut outside the part; inch CAM;
+LightBurn's "M4 with S per G1" files with S0 travel moves (handled in the parser, untested on real output); a STEP of
+3D-carved surfaces better than terraces (fit the height map with the toolbox's surface fitter, slow; or a B-spline
+surface straight from the grid, cheap, the next idea).
+
+## 0.3.1-wip: choosing bodies on a sliced plate (Twoo STEP CAD Toolbox 0.12.4 recipe)
+
+**The recipe** (toolbox `docs/research/BODIES_ALL_TOOLS.md`): list the separate bodies cheaply before any conversion,
+let the person untick some, and leave those out of the input so every tool simply gets a smaller job.
+
+**Fitting it to G-code.** A sliced file has no triangles, so "a body" needs its own meaning. Two ways, tried on the
+generated `charms` plate (five lumpy pendants and a ring):
+- the slicer's object labels, used when under 5 % of the moves are outside every object (a prime line or a wipe does
+  not stop it; a plate with a lot drawn outside objects falls back to footprints);
+- footprints: every move sampled every quarter-millimetre onto a 0.5 mm grid seen from above (coarsened past 4 million
+  cells), grown by one cell, labelled with `scipy.ndimage.label`; each move goes to the piece most of its samples
+  fall in. Touching parts are one body; a part standing on another would be one body too (rare on a plate).
+Both found the same six bodies, in the same numbered order (box corner: left to right, front to back, bottom to top).
+Listing took 0.8 s (labels) and 1.2 s (footprints), almost all of it reading the file.
+
+**Pictures.** The toolbox's page draws a body from up to 2,500 triangles. Upright ribbons along the outer walls of
+about 24 layers, thinned evenly along each wall; picking 2,500 triangles at random (the first try) left a speckled,
+see-through picture.
+
+**Why not the toolbox's own machinery.** In 0.12.4 the server's `/api/bodies` and the job's `exclude` filter call
+`tostep.core.bodies`, which reads mesh and CAD files only; given G-code it refuses. Its command-line `--list-bodies`
+and `--skip-body` are added to every plug-in command but end in the same refusal. So Unslice lists with a quick job
+of its own (`unslice_bodies`, a JSON result the page fetches) and filters with its own parameter (`skip_bodies`), never
+sending `exclude`.
+
+**Proposal for the toolbox** (not made: Unslice does not change the toolbox). A plug-in could say in its manifest how its
+inputs are listed and filtered, e.g. `[bodies] list = "unslice.plate:list_file"` and `filter = "...:filter"`, and
+`tostep.core.bodies` would call it for those file types. Then the shared Bodies card, `--list-bodies` and `--skip-body`
+would work for any plug-in's input, and Unslice's own card and `--leave-out` could go.
+
+**Found on the way.** The sibling plug-ins (STL only since 0.2.9, CNC and laser in 0.3.0) have no `[web]` section
+(a `[web]` section must name a tab and would add a nav button), so the page did not know their kinds: an STL-only
+result opened the 3D viewer, which tried the STL as a STEP and failed (HTTP 400). Unslice's script now adds them to the
+page's kind lists.
+
+## 0.3.2-wip: one plug-in, and the files that never left the work folder
+
+Asked whether Unslice's five plug-ins could be one. Reading the 0.12.4 job path to check: the server gives every job a
+temporary output in its work folder (`<id>.step`), names the saved file from the manifest's `[io] output` with
+`ctx.stem`, and copies only that one file (and, since 0.12.3, an STL beside it when the `formats` setting asks for one)
+to the project folder. `prepare_job`, which knows the project folder and may change `ctx.stem`, runs only for plug-ins
+that own a tab.
+
+Two consequences. (1) Merging works: with `output = "{stem}"` the hook can give each mode its whole name, ending and
+all; the manifest check only asks that `{stem}` is in it. (2) A bug: every extra file was written beside the work file.
+From the tab that lost the laser drawings and the CNC STL since 0.3.0, and the threads list and support / brim bodies
+since they were added; the command line writes beside the real output, so it was never seen there. Now `prepare_job`
+passes `extras_base`, a path in the project folder, and every extra file is written from it. A test runs a laser job
+the way the page does and checks that nothing extra is left in the work folder.
+
+Costs of one plug-in: the page's no-preview list is per kind, so the tab switches it for STL-only jobs; the toolbox's
+command line prints "Saved <name>" with the name it was given, so without an output name Unslice prints the real one
+after it; and the old commands are gone (a WIP project, so no aliases).
+
+## 0.3.3-wip: running on its own (an app and a browser page) without forking the toolbox
+
+**What Unslice borrows from the toolbox.** Two small things (the Job it is handed, the UserError it raises) and one big
+one: the STEP engine (OpenCASCADE plus the toolbox's sketch fitter and surface fitter, over 3,000 lines). Copying the
+engine would fork the toolbox. So the standalone app uses the toolbox as its STEP engine when it finds it beside it
+(restarting under the toolbox's own Python, which has OpenCASCADE), and without it does everything that needs no STEP.
+A stand-in for Job and UserError (20 lines) lets the plug-in run with no toolbox at all.
+
+**One tab, three hosts.** The toolbox's page gives a plug-in tab a handful of helpers. The tab uses: `$`, `api`, `esc`,
+`hookDrop`, `start`, `sel`, `UPLOADED`, `bpThumb`, `TOKEN` and the page's kind lists. `app/web/host.js` gives the same
+names, with a local back end (fetch to the app's server) and a browser back end (a Pyodide worker, the file held in
+memory, results as blob downloads; the tab's one direct `fetch('/api/download/...')` is answered from memory).
+Found on the way: wrapping the tab's script in `try { }` hid its functions from the buttons' `onclick` (block-scoped
+`const`s stop the old sloppy-mode hoisting), so the page reports errors with a window error listener instead.
+
+**What runs in the browser.** Everything Unslice does without a STEP uses numpy, scipy, shapely and OpenCV, all built
+for Pyodide 0.26; pyfqmr is not, so thinning is skipped there (full-density STL) unless it becomes available; psutil
+and trimesh are optional and skipped. The worker runs `app/runweb.py`, the same code the tests run under ordinary
+Python with the same stand-in. Pyodide's CDN is blocked in the build sandbox, so the real in-browser run is untested:
+the Python was run under CPython with nothing but the browser copy on the path, and the page in Chromium with a
+stand-in worker.

@@ -68,6 +68,7 @@ class Tab(unittest.TestCase):
         self.errors = []
         page.on("pageerror", lambda e: self.errors.append(str(e)))
         page.on("console", lambda m: self.errors.append(m.text) if m.type == "error" else None)
+        page.on("response", lambda r: self.errors.append("HTTP %d %s" % (r.status, r.url.split("?")[0])) if r.status >= 400 else None)
         page.goto(self.url)
         return page
 
@@ -96,6 +97,94 @@ class Tab(unittest.TestCase):
         out = [f for _r, _d, fs_ in os.walk(os.path.join(self.tmp, "Files")) for f in fs_]
         self.assertIn("bracket-with-hole_unsliced.step", out)
         self.assertIn("bracket-with-hole_unsliced.stl", out)
+        self.assertEqual([e for e in self.errors if "WebGL" not in e and "GPU" not in e], [])
+
+    def test_cnc_mode_switch_sniff_and_run(self):
+        """0.3.0: the big mode switch warns, a dropped file is sniffed, and CNC mode runs (one plug-in since 0.3.2)."""
+        import fake_machine as fm
+        import fake_slicer as fs
+        nc = os.path.join(self.tmp, "plate.nc")
+        fm.cnc(nc)
+        pr = os.path.join(self.tmp, "printed.gcode")
+        fs.write("box_hole", "cura", pr)
+        page = self.open()
+        page.wait_for_timeout(400)
+        page.click("#t-unslice")
+        self.assertFalse(page.locator("#us-mode-warn").is_visible())
+        with page.expect_file_chooser() as fc:              # a router file while the switch is on 3D printer
+            page.click("#d-unslice")
+        fc.value.set_files(nc)
+        page.wait_for_selector("#us-guess:not(.hide)")
+        self.assertIn("CNC router", page.inner_text("#us-guess"))
+        page.click("#us-guess button")                       # "Switch to CNC router"
+        self.assertTrue(page.locator("#us-mode-warn").is_visible())
+        self.assertIn("look wild", page.inner_text("#us-mode-warn"))
+        self.assertTrue(page.locator("#us-opt-cnc").is_visible())
+        self.assertFalse(page.locator("#us-opt-print").is_visible())
+        self.assertFalse(page.locator("#b-unslice-stl").is_visible())
+        self.assertEqual(page.inner_text("#b-unslice"), "Unslice (CNC)")
+        if SHOTS:
+            page.screenshot(path=os.path.join(SHOTS, "tab-cnc.png"), full_page=False)
+        with page.expect_file_chooser() as fc:              # a printer file while the switch is on CNC
+            page.click("#d-unslice")
+        fc.value.set_files(pr)
+        page.wait_for_selector("#us-guess:not(.hide)")
+        self.assertIn("3D printer", page.inner_text("#us-guess"))
+        page.click("#us-mode button[data-m=laser]")
+        self.assertTrue(page.locator("#us-opt-laser").is_visible())
+        page.click("#us-mode button[data-m=cnc]")
+        with page.expect_file_chooser() as fc:              # the router file again: the guess matches, no note
+            page.click("#d-unslice")
+        fc.value.set_files(nc)
+        page.wait_for_timeout(800)
+        self.assertFalse(page.locator("#us-guess").is_visible())
+        page.wait_for_selector("#b-unslice:not([disabled])")
+        page.click("#b-unslice")
+        page.wait_for_selector("#res-unslice b", timeout=300000)
+        res = page.inner_text("#res-unslice")
+        self.assertIn("CNC (exact)", res)
+        out = [f for _r, _d, fs_ in os.walk(os.path.join(self.tmp, "Files")) for f in fs_]
+        self.assertIn("plate_cnc.step", out)
+        self.assertIn("plate_cnc.stl", out)                  # 0.3.2: extras reach the project folder too
+        self.assertEqual([e for e in self.errors if "WebGL" not in e and "GPU" not in e], [])
+
+
+    def test_bodies_card_lists_and_leaves_out(self):
+        """0.3.1: list a plate's bodies, untick two, rebuild: the log says they were left out."""
+        import fake_slicer as fs
+        path = os.path.join(self.tmp, "charms.gcode")
+        fs.write("charms", "bambu", path, bambu_objects=True)
+        page = self.open()
+        page.wait_for_timeout(400)
+        page.click("#t-unslice")
+        self.assertTrue(page.locator("#ub-list").is_disabled())
+        with page.expect_file_chooser() as fc:
+            page.click("#d-unslice")
+        fc.value.set_files(path)
+        page.wait_for_selector("#ub-list:not([disabled])")
+        page.click("#ub-list")
+        page.wait_for_selector("#ub-g label:nth-child(6)", timeout=120000)
+        self.assertIn("6 separate bodies", page.inner_text("#ub-s"))
+        page.locator("#ub-g label:nth-child(2) input").uncheck()
+        page.locator("#ub-g label:nth-child(5) input").uncheck()
+        self.assertIn("4 of 6 kept", page.inner_text("#ub-c"))
+        if SHOTS:
+            page.locator("#us-bodies").screenshot(path=os.path.join(SHOTS, "bodies-card.png"))
+        page.click("#us-brim")                               # a setting that changes the plate: the list is refused
+        page.click("#b-unslice-stl")
+        page.wait_for_timeout(300)
+        self.assertIn("List them again", page.inner_text("#log-unslice"))
+        page.click("#us-brim")
+        page.click("#us-mode button[data-m=cnc]")            # bodies are for printer files only
+        self.assertFalse(page.locator("#us-bodies").is_visible())
+        page.click("#us-mode button[data-m=print]")
+        self.assertIn("4 of 6 kept", page.inner_text("#ub-c"))  # the list survives a look at another mode
+        page.click("#b-unslice-stl")
+        page.wait_for_selector("#res-unslice b", timeout=300000)
+        self.assertIn("Left out 2 of 6 bodies", page.inner_text("#log-unslice"))
+        out = [f for _r, _d, fs_ in os.walk(os.path.join(self.tmp, "Files")) for f in fs_]
+        self.assertIn("charms_unsliced.stl", out)
+        self.assertIn("charms_bodies.json", out)
         self.assertEqual([e for e in self.errors if "WebGL" not in e and "GPU" not in e], [])
 
 

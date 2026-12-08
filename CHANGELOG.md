@@ -5,6 +5,181 @@
 
 All notable changes. Versions follow [semantic versioning](https://semver.org); `-wip` means work in progress.
 
+## 0.3.4-wip — 2026-12-08
+- **Fixed: the app would not start a second time.** Closing the browser tab does not stop the app's server, and it
+  used a fixed port (8765), so the next start found the port taken and stopped with "Address already in use" (unseen
+  when started without a terminal window). Now it does what Twoo STEP CAD Toolbox does: any free port on every start
+  (port 0), so two starts never collide and each opens its own tab; a **Quit** button on the page stops the app and any
+  job; and the window says "Keep this window open while you use the app. Close it (or press Ctrl+C) to quit."
+- Test: two starts get two different addresses, Quit stops the first ("Unslice stopped.") and the second carries on.
+  77 tests, all passing.
+
+## 0.3.3-wip — 2026-12-08
+- **Unslice on its own, as well as a plug-in.** The same tab (`plugins/unslice/ui`, unchanged) now runs in three
+  places: inside Twoo STEP CAD Toolbox as before; in a **standalone app**; and **in the browser** on GitHub Pages.
+  `app/page.py` builds the page from the plug-in's tab plus `app/web/host.js`, which gives the tab the few page helpers
+  the toolbox's page normally gives it (drop zone, start and watch a job, the body pictures), with two back ends.
+- **The app** (`Unslice-App-Linux.sh`, `-Windows.bat`, `-Mac.command` -> `app/start.py`): a standard-library server on
+  127.0.0.1 with a session token (`app/server.py`); jobs one at a time, each in a process of its own (`app/runjob.py`),
+  cancellable; files saved in `Documents/Unslice/<part>/` with an Open the folder button. If the Twoo STEP CAD Toolbox
+  folder is found beside it (or where the plug-in launchers remembered it) and has been set up, the app restarts under
+  the toolbox's own Python and uses its STEP engine; nothing in the toolbox is changed or copied. Otherwise the first
+  start installs numpy, shapely, scipy, OpenCV, trimesh, pyfqmr and psutil (about 100 MB) into `app/runtime`.
+- **The browser page** (`docs/app/`, built by `tools/build_web.py`): Pyodide 0.26.4 in a Web Worker
+  (`app/web/pyworker.js`) runs the plug-in's Python on the dropped file in memory; nothing is uploaded; results are
+  downloads. No STEP (no OpenCASCADE in the browser).
+- **Without a STEP engine** (the browser, or the app without the toolbox) each mode does what it can: printer jobs
+  become STL only (named `_unsliced.stl`), laser jobs give the DXF and SVG, CNC jobs give the carved height-map STL;
+  body lists are unchanged. `unslice.step_engine()` says which; the host passes `no_step`.
+- Job set-up is shared by the app and the browser (`app/jobspec.py`): the settings' defaults from the manifest
+  (`tomllib`, or a plain reading on Python 3.9 and 3.10, tested to give the same answer) and the file names from the
+  plug-in's own `web.prepare_job`, so all three hosts name files the same way. A small stand-in for the toolbox's Job
+  and UserError (`app/shim/`, no toolbox code) is used only when the toolbox is not there.
+- `UNSLICE_MEMORY_MB` sets the memory budget (the browser uses 900 MB).
+- Tests: 76, all passing (new: launchers; both pages built from the shared tab; the browser copy up to date; manifest defaults with
+  and without `tomllib`; the browser copy's Python run in every mode under ordinary Python with no toolbox on the
+  path; the app's server over HTTP without the toolbox (STL, DXF/SVG, carved STL) and with it (STEP in every mode);
+  the browser page in Chromium with a stand-in worker: list bodies, untick one, run, a download link). **Not tested:**
+  Pyodide itself in a real browser (its CDN is blocked here), the app's first-start install of libraries, Windows and
+  Mac launchers.
+
+## 0.3.2-wip — 2026-12-08
+- **One plug-in.** STL only (0.2.9), CNC router and laser (0.3.0) and the body list (0.3.1) were separate helper
+  plug-ins, because the toolbox names a job's saved file from the manifest. They are now all inside Unslice: one
+  folder, one drop-in zip, one kind, one command. The manifest's output is just `{stem}`; `web.prepare_job` (the page)
+  and `__init__.OUTPUTS` (the command line) give the whole name per mode: `_unsliced.step`, `_unsliced.stl`,
+  `_cnc.step`, `_laser.step`, `_bodies.json`. New settings `machine` (print / cnc / laser), `stl_only` and `task`
+  (rebuild / list_bodies); the laser and CNC settings moved into Unslice's manifest unchanged.
+- **Fixed: files that never reached your folder from the tab.** The toolbox runs a job into a work folder and copies
+  only its main file to the project folder; only the plug-in that owns the tab gets the hook that knows the project
+  folder. So from the tab: the laser DXF and SVG and the CNC STL (0.3.0-0.3.1), and the threads list and the separate
+  support and brim bodies (since they were added) were written beside the work file and never saved where you could see
+  them. The command line was not affected. Every extra file now goes beside the result in the project folder
+  (`extras_base`). Found while checking whether the merge was possible.
+- Command line: `tostep unslice FILE` with `--mode cnc|laser`, `--stl-only` (or an `.stl` output name), `--bodies`
+  (list only; the toolbox already uses `--list-bodies`) and `--leave-out N`. `unslice-stl`, `unslice-cnc`,
+  `unslice-laser` and `unslice-bodies` are gone. Without an output name the mode's ending is added and the real name
+  printed ("written as ...").
+- The page tells the toolbox not to open the 3D viewer for STL-only jobs (there is no STEP to show); the 0.3.1 code that
+  registered the helper plug-ins with the page is gone with them.
+- **Updating from 0.2.9-0.3.1:** delete the old `unslice_stl`, `unslice_cnc`, `unslice_laser` and `unslice_bodies`
+  folders, or the toolbox lists them as well.
+- Tests: 68 against Twoo STEP CAD Toolbox 0.12.4-wip, all passing (new: names for every mode; the web hook's names and
+  extras folder; a laser job run as the page runs it writes its DXF, SVG and STL to the project folder and nothing extra
+  to the work folder; the browser checks the CNC STL, the STL-only result and the body list arrive in Files).
+
+## 0.3.1-wip — 2026-12-08
+- **New: choose bodies before rebuilding**, the Twoo STEP CAD Toolbox 0.12.4 recipe ("do it where cheap, pre
+  conversion") applied to sliced plates. A **Bodies** card on the tab (printer mode): *List the bodies…* reads the moves
+  only (no grid, no surface, no STEP) and shows each body as a small picture of its outer walls with its size, about how
+  much plastic it holds and its layer count; untick the ones to leave out, then Unslice or STL only. Their moves are
+  dropped before the rebuild starts, so every route simply has less to do.
+- What a body is: an **object the slicer named** (Bambu, Prusa, Orca, Cura, Klipper EXCLUDE_OBJECT) when every part
+  of the plate is labelled (under 5 % of moves outside any object); otherwise a **separate footprint on the bed** (every
+  move drawn on a 0.5 mm grid from above, pieces that touch are one body). Numbered as the toolbox does: by box
+  corner, left to right, front to back, bottom to top. On the generated charms plate both ways find the same six
+  bodies with the same numbers; listing takes 0.8 s.
+- Safety as in the toolbox: nothing is unticked until you do it; a list for another file is cleared when a new file
+  arrives; changing support, brim, the object name or the plate after listing is refused on the page ("List them
+  again"); the job carries the count that was listed, so a stale list is refused on the computer too; unticking
+  everything, or a number that does not exist, is refused with a sentence.
+- How: a new sibling plug-in `unslice_bodies` (kind and command `unslice-bodies`, output `{stem}_bodies.json`) makes the
+  list as a quick job, because a plug-in cannot add its own server routes and the toolbox's own `/api/bodies` and input
+  filter read mesh and CAD files only (a G-code file is refused). The rebuild takes `skip_bodies` (e.g. `2,5`) and
+  `skip_bodies_of`; the toolbox's `exclude` parameter is not used, so its filter is never asked to read G-code.
+  `rebuild.read_layers()` is split out of `prepare()` so listing and rebuilding read the plate the same way.
+- Command line: `tostep unslice-bodies plate.gcode` prints the numbered list; `tostep unslice plate.gcode --leave-out 2
+  --leave-out 5` (also `unslice-stl`). The toolbox's own `--list-bodies` / `--skip-body` read mesh and CAD files only
+  and stop with an error on G-code, so Unslice's flag has its own name.
+- **Fixed (since 0.2.9):** an STL-only job opened the toolbox's 3D viewer, which tried to read the STL as a STEP and
+  showed an error. The sibling plug-ins have no tab of their own, so the page did not know them; Unslice's script now
+  tells it which tab they belong to and that STL-only and body-list jobs have no STEP to preview.
+- Tests: 65 against Twoo STEP CAD Toolbox 0.12.4-wip, all passing (new: labels and footprints agree in number and order;
+  leaving out and four refusals; command line list then leave out (4 bodies left in the STL); the browser lists six
+  bodies, unticks two, is refused after a setting change, then rebuilds with two left out, with no script or HTTP
+  errors). Not tried: a real plate (your Raven set is the obvious first), a 3MF with several plates, a plate of over
+  400 bodies.
+
+## 0.3.0-wip — 2026-12-08
+- **New: CNC router and laser modes.** The G-code → STEP tab now opens with a big three-way switch: **3D printer**,
+  **CNC router**, **Laser**. Switching shows a plain warning of what changes ("a 3D-printer file will look wild in this
+  mode"), swaps in that mode's settings and relabels the button. A dropped file is sniffed in the browser (first 1.5 MB)
+  and, if it looks made for another machine, a note offers **Switch to ...**. Each mode is its own sibling plug-in like
+  STL only: `unslice_cnc` (`unslice-cnc`, output `{stem}_cnc.step`) and `unslice_laser` (`unslice-laser`, output
+  `{stem}_laser.step`); each also checks the file itself and writes the same warning into the log.
+- **Machine guess** (`machine.guess`, one pass, no geometry): extrusion moves or slicer comments = printer; power
+  S0-1000 switched with M3/M4/M106, burning at one height, laser-program comments = laser; cutting below Z0, tool changes,
+  spindle speeds of thousands, CAM comments = CNC. Printer mode now runs it on the first 50,000 lines too, and says so
+  when a laser or router file was dropped in printer mode.
+- **Laser** (`laser.py`): burning moves are joined into paths; closed paths burned with at least half the energy (power x
+  passes / feed) of the strongest are cuts, the rest is engraving. Part = inside of the cuts (even-odd, so holes and
+  islands work) less half the **kerf** on each side of every cut. Engraving = the lines grown by half the kerf; raster
+  rows (found by their common angle and spacing) are closed into areas. Out: `..._laser.dxf` (R12, layers PART, ENGRAVE,
+  CUT_PATH, SCORE), `..._laser.svg`, and a STEP of the sheet part at your **thickness** with the engraving cut
+  **engrave_depth** into the top (new worker `machstep.py`: outlines fitted with lines and arcs, one boolean cut).
+- **CNC** (`cnc.py`): the cutter is a setting (diameter, flat / ball / V-bit and angle), filled in from CAM comments
+  where they name the tool (Fusion `T1 D=6.`, Carbide `TOOL/MILL,6.35`, "6 mm end mill"), with a warning either way that
+  the G-code does not record it. Stock top auto = Z0 when cuts go below it; thickness auto = the deepest cut; margin 2 mm.
+  - **Exact route** (flat cutter, fixed depths, under 15 % of the cutting on a slope): at each depth the toolpath grown
+    by the tool radius is an extrude-cut from that depth up through the top. Round toolpaths give true cylinders.
+    Pieces cut free of the stock are kept and the frame dropped (`keep = part`).
+  - **Height-map route** (ball nose, V-bit, 3D moves): the stock as a grid of heights (at most 4 million cells),
+    carved with the tool's shape at every half cell along the path. The STL is that surface (closed, thinned); the STEP
+    is terraced from it and never cuts deeper than the tool did.
+- **From the Raven Jewelry Set log** (Bambu Studio, whole plate, 0.2.8, over an hour):
+  - Bambu Studio's object markers (`; start printing object, unique label id: N`) are now read, so a plate comes back as
+    one body per object (`label N`) instead of one merged mesh; a few lines outside every object (under 5 %) no longer
+    stop the split.
+  - Before the surface fitter starts, the log now says the STL is already saved, that the fitter can take an hour or
+    more on an organic part on a laptop, and that cancelling keeps the STL. On a plate with several objects it suggests
+    rebuilding one object at a time.
+  - Thinning: when the plain reduction to the target opened the surface, the mesh fell straight back to the lossless
+    pass (1,883,400 -> 1,023,720 when 100,000 was asked). Now the target is doubled until a reduction stays closed (at
+    most four tries), and the log says how each refused one was open. **Not reproduced here** (the generated plates thin
+    fine), so the next log of that file will show which it was.
+- `tools/fake_machine.py` (laser plate, CNC plate, V-groove, with true answers); `fake_slicer.py` gains `charms` (a plate
+  of small organic pieces) and Bambu object markers.
+- Results (2-core cloud machine): laser plate, part area 2260.0 mm2 against 2259.87 true, STEP volume within 0.01 %,
+  sizes 59.85 x 39.85 (60 x 40 less the 0.15 mm kerf), 2 s. CNC plate: exact route, 6 depths, frame dropped, part
+  60.00 x 40.00 x 6.00 mm, volume 12,904.9 mm3 against 12,903.3 true (+0.012 %), round pocket and hole as cylinders, 2 s.
+  V-groove: height-map route, 41.04 mm3 removed against 41.05 true; terraced STEP 40.6 (never deeper). A 110 mm
+  ball-nose dome (40,600 moves): carved in 3.4 s, STL closed (100,000 triangles), STEP as 20 terraced slabs in 69 s in
+  all; the terraces keep 11.6 % more material than the carved STL (0.25 mm steps, never deeper). First try, rejected:
+  39 overlapping extrude-cuts through the spline fitter ran out of memory after 197 s; the height-map STEP is now
+  stacked straight-edged slabs that never overlap, joined like printed layers.
+- Tests: 61, all passing (new: guess for printer, laser and CNC files; arcs, inches and relative moves; tool from
+  comments; laser part and engraving at three kerfs; laser and CNC end to end; V-bit height map; tool shapes; height-map
+  mesh closed and outward; Bambu labels; thinning; the browser test drives the switch, the sniff note and a CNC run).
+  **Not tried:** any real laser or CNC file, LightBurn's own dialect variations, inch CAM output, tabs, 4th axis,
+  helical or drilled-cycle codes (G81-G83 are not read), a 7th-gen i3, Windows or Mac.
+
+## 0.2.9-wip — 2026-12-06
+- **New: STL only (fast).** Asked for after an unknown, probably organic, G-code from an eBay printer took 70 minutes.
+  A sibling plug-in `plugins/unslice_stl` (kind and command `unslice-stl`, output `{stem}_unsliced.stl`) runs the same
+  job with `stl_only` set: layers read, slicer compensation undone, closed mesh by the mesh route (thinned to the
+  `faces` setting), adhesion as an STL, threads listed in `_threads.txt`; **no STEP is attempted.** The G-code → STEP
+  tab gains a second button, **STL only (fast)**, beside Unslice. Naming the output `.stl` on the `unslice` command
+  does the same. (`__init__._run_stl_only`; `bodies.build(step=False)` skips the adhesion STEP.) Its manifest has no
+  `[web]` section: the toolbox requires a tab for that, and the button lives on Unslice's tab.
+- **Auto mode gives up early on organic parts.** Before, the layers attempt spent about 2 minutes on failed lofts,
+  then stacked every layer of the failed run (280 slices, 56,095 faces on the test blob) for many minutes before the
+  surface fitter even started. Now, in auto mode only (`slabstep`, `stack_budget_s` = 240 s):
+  - a stack that would make more than 12,000 faces stops at once;
+  - for more than 40 slices, the first 20 are joined and timed, and the whole is projected (n log n, x1.5);
+    over the budget, it stops;
+  - the log then says the part looks organic and points to **STL only (fast)**.
+  Layers mode (forced) is unchanged.
+- First try, rejected: a fixed cap of 60 stacked layers. It broke the real overhang arm, whose 163-layer stack joins
+  in about 7 s; that part then fell through to a 10-minute surface fit. The time projection alone also failed on the
+  blob (building the slices is quick; joining them is what is slow, and the projection undershot), hence the face limit.
+- Thread log lines now say their axis is in printer-bed coordinates; `_threads.txt` gives it as in the STEP/STL.
+- `fake_slicer.py` gains `blob` (an organic 60 mm part). Timings on the 2-core cloud machine: blob, STL only 17 s
+  (100,000 triangles, closed) against more than 8 minutes in auto before; overhang arm in auto still takes the layers
+  route (89 s, "joined the first 20 of 163 slices in 0.2 s: about 7 s for the lot").
+- `pack_dropin.py` and the release workflow also pack `unslice_stl-dropin-<version>.zip` (needs `unslice` beside it).
+- Tests: 50, all passing (new: STL only as its own plug-in and as a `.stl` output name, no STEP made, mesh closed,
+  volume within 2 %). Not tried: the eBay file itself, a real organic print, a 7th-gen i3, Windows or Mac.
+
 ## 0.2.8-wip — 2026-12-03
 - **New: thread detection (`threads` option: mark, cylinder, off; default mark).** New module `threads.py`: every
   round-ish loop of every layer (outsides and holes, after the slicer's size tweaks are undone) is followed up through

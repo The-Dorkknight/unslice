@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Unslice</title>
+<meta name="description" content="Unslice: rebuild a part from G-code (3D printer, CNC router or laser). Source-available, non-commercial.">
+<style>
+/* Unslice on its own: the tab's own markup (cards, rows, drop zone, buttons) in a light workshop look.
+   The tab is shared with Twoo STEP CAD Toolbox, so only its class names are styled here. */
+:root{color-scheme:light dark;--bg:light-dark(#f6f7f9,#14171b);--card:light-dark(#fff,#1c2026);--ink:light-dark(#15181c,#e7eaee);
+ --mute:light-dark(#5b6570,#9aa5b1);--line:light-dark(#dde1e6,#2c323a);--acc:#e07a1f;--acc2:light-dark(#b85c0c,#ffa95c);--ok:light-dark(#2e7d32,#81c784);--bad:light-dark(#c62828,#ef9a9a)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+a{color:var(--acc2)}
+.hide{display:none!important}
+.top{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;justify-content:space-between;padding:14px max(3vw,14px);background:var(--card);border-bottom:1px solid var(--line)}
+.brand{display:flex;gap:12px;align-items:center}.brand b{font-size:22px;letter-spacing:-.01em}
+.ver{color:var(--mute);font-size:13px}.sub{color:var(--mute);font-size:13px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-size:12.5px;padding:4px 10px;border-radius:99px;border:1px solid var(--line);background:var(--bg)}
+.chip.ok{border-color:var(--ok);color:var(--ok)}.chip.warn{border-color:var(--acc);color:var(--acc2)}
+.note{margin:12px max(3vw,14px) 0;padding:10px 14px;border-left:5px solid var(--acc);background:light-dark(#fff4e8,#2a2016);border-radius:6px}
+main{max-width:1100px;margin:0 auto;padding:16px max(3vw,14px) 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:0 0 14px}
+.card h2{font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--mute);margin:0 0 10px}
+.row{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:8px 0}
+.row label{display:inline-flex;gap:6px;align-items:center}
+.hint{color:var(--mute);font-size:13.5px}
+input,select{font:inherit;font-size:15px;padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink)}
+input[type=checkbox]{width:18px;height:18px;accent-color:var(--acc)}
+.btn,.btn2{font:inherit;font-weight:650;border-radius:9px;cursor:pointer;min-height:44px;padding:8px 18px}
+.btn{background:var(--acc);color:#fff;border:0}.btn:disabled{opacity:.45;cursor:default}
+.btn2{background:transparent;color:var(--ink);border:1px solid var(--line)}.btn2:disabled{opacity:.45}
+.btn:focus-visible,.btn2:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.go{display:flex;flex-wrap:wrap;gap:10px}
+.drop{border:2px dashed var(--line);border-radius:12px;padding:26px 14px;text-align:center;cursor:pointer;background:var(--bg)}
+.drop.over,.drop:hover{border-color:var(--acc)}.drop.has{border-style:solid;border-color:var(--ok)}
+.alive{color:var(--mute);font-size:13px;margin-top:8px;min-height:1.2em}
+.bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin:6px 0}.bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .3s}
+pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;max-height:280px;overflow:auto;font-size:12.5px;white-space:pre-wrap;margin:6px 0}
+pre:empty{display:none}
+.result{display:none;margin-top:8px;padding:12px 14px;border-radius:9px;border:1px solid var(--ok)}
+.result.err{border-color:var(--bad)}.result ul{margin:8px 0 0;padding-left:20px}
+details summary{cursor:pointer;font-weight:600;margin:8px 0}
+.foot{max-width:1100px;margin:0 auto;padding:10px max(3vw,14px) 30px;color:var(--mute);font-size:12.5px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+</style>
+</head>
+<body>
+<header class="top">
+ <div class="brand"><svg viewBox="0 0 32 32" width="34" height="34" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 26h20M8 21h16M10 16h12M12 11h8"/><path d="M16 4v3" stroke="#e07a1f"/></g></svg>
+  <div><b>Unslice</b> <span class="ver">0.3.4-wip · work in progress</span><div class="sub" id="host-sub"></div></div></div>
+ <div class="chips"><span id="host-chips" class="chips"></span><button class="btn2 hide" id="host-quit" type="button" onclick="quitApp()">Quit</button></div>
+</header>
+<div class="note hide" id="host-note"></div>
+<main>
+<section id="p-unslice">
+ <style>
+  #us-mode{display:flex;gap:6px;margin:4px 0 8px}
+  #us-mode button{flex:1;font-size:1.15em;font-weight:700;padding:14px 8px;border-radius:10px;border:2px solid #8884;
+   background:transparent;color:inherit;cursor:pointer}
+  #us-mode button.on{border-color:#e07a1f;background:#e07a1f22}
+  .us-warn{border-left:5px solid #d33;background:#d331;padding:8px 10px;border-radius:6px;margin:6px 0}
+  .us-note{border-left:5px solid #e07a1f;background:#e07a1f18;padding:8px 10px;border-radius:6px;margin:6px 0}
+ </style>
+ <div class="card"><h2>Machine</h2>
+  <div id="us-mode" role="radiogroup" aria-label="Machine the G-code was made for">
+   <button type="button" data-m="print" class="on" onclick="usMode('print')" title="G-code from a slicer (Cura, PrusaSlicer, OrcaSlicer, Bambu Studio)">3D printer</button>
+   <button type="button" data-m="cnc" onclick="usMode('cnc')" title="G-code from CAM for a CNC router or mill">CNC router</button>
+   <button type="button" data-m="laser" onclick="usMode('laser')" title="G-code for a laser cutter or engraver (GRBL, LightBurn, LaserGRBL)">Laser</button>
+  </div>
+  <div class="us-warn hide" id="us-mode-warn"></div>
+  <div class="us-note hide" id="us-guess"></div>
+ </div>
+ <div class="card"><h2>G-code file</h2>
+  <div class="drop" id="d-unslice"><b>Drop a G-code file here</b> (.gcode, .gcode.3mf, .ufp, .bgcode, .nc, .ngc, .tap)<br>or click to choose</div>
+  <p class="hint" id="us-what">Unslice rebuilds the part from the printer's moves: a closed STL, then a STEP. Supports, skirts, brims and
+   prime towers are left out unless you tick them. <b>Experimental</b>: tested on generated G-code only so far.</p>
+ </div>
+ <div class="card" id="us-bodies"><h2>Bodies</h2>
+  <p class="hint" style="margin:0 0 8px">A plate with several separate parts can be rebuilt with some of them left out. List the bodies, untick the ones you do not want, then Unslice. It only reads the moves (nothing is rebuilt), and nothing is unticked until you do it. A body is an object the slicer named, or else a separate footprint on the bed (parts that touch are one body).</p>
+  <div class="row" style="margin-top:0"><button class="btn2" id="ub-list" type="button" disabled onclick="usBodies()">List the bodies…</button><span class="hint" id="ub-s"></span></div>
+  <div class="row hide" id="ub-bar"><button class="btn2" type="button" onclick="usBSet('all')">Keep all</button><button class="btn2" type="button" onclick="usBSet('none')">Keep none</button><button class="btn2" type="button" onclick="usBSet('inv')">Swap</button><span class="hint" id="ub-c"></span></div>
+  <div id="ub-g" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:8px"></div>
+ </div>
+ <div class="card hide" id="us-opt-laser"><h2>Laser options</h2>
+  <div class="row"><label title="Width of the cut the beam makes. Each cut takes half of it from each side, so the part comes back smaller than the path by this much, and holes bigger.">Beam width (kerf) <input type="number" id="ul-kerf" value="0.15" min="0" step="0.01" style="width:80px"> mm</label>
+   <label title="The G-code does not say how thick the sheet was: this is for the STEP.">Sheet thickness <input type="number" id="ul-thick" value="3" min="0.01" step="0.1" style="width:80px"> mm</label>
+   <label title="How deep engraving is cut into the top of the STEP (0 = only in the drawing).">Engraving depth <input type="number" id="ul-depth" value="0.2" min="0" step="0.05" style="width:80px"> mm</label></div>
+  <div class="row"><label title="auto: closed paths burned with at least half the energy of the strongest are cuts, weaker ones are engraved outlines. none: engraving only.">Cuts <select id="ul-cuts"><option value="auto">auto (strong closed paths)</option><option value="all">every closed path</option><option value="none">none (engraving only)</option></select></label></div>
+  <p class="hint">Out: <i>name</i>_laser.dxf and .svg (layers PART, ENGRAVE, CUT_PATH, SCORE), and <i>name</i>_laser.step with its STL.</p>
+ </div>
+ <div class="card hide" id="us-opt-cnc"><h2>CNC options</h2>
+  <div class="row"><label title="The G-code only records where the tip of the tool went, not how big the cutter was. 0 = take it from the file's comments if the CAM program wrote it, else 3.175 mm with a warning.">Tool diameter <input type="number" id="uc-d" value="0" min="0" step="0.1" style="width:80px"> mm (0 = from the file)</label>
+   <label>Tool shape <select id="uc-tool"><option value="auto">auto</option><option value="flat">flat end mill</option><option value="ball">ball nose</option><option value="vbit">V-bit</option></select></label>
+   <label>V-bit angle <input type="number" id="uc-ang" value="90" min="10" max="170" step="1" style="width:70px">°</label></div>
+  <div class="row"><label title="Z of the top of the stock. auto: Z0 when the cuts go below it (the usual CAM set-up).">Stock top <input type="text" id="uc-top" value="auto" style="width:70px"></label>
+   <label title="auto: as deep as the deepest cut, so the deepest cuts go through.">Stock thickness <input type="text" id="uc-th" value="auto" style="width:70px"> mm</label>
+   <label>Stock margin <input type="number" id="uc-margin" value="2" min="0" step="0.5" style="width:70px"> mm</label>
+   <label title="part: pieces cut free of the stock are kept, the frame round them dropped">Keep <select id="uc-keep"><option value="part">the part</option><option value="all">the whole block</option></select></label></div>
+  <p class="hint">Flat end mill at fixed depths (pockets, profiles, holes): an exact STEP with true arcs. Ball nose, V-bit or 3D moves: the STL is the carved surface and the STEP is terraced from it.</p>
+ </div>
+ <div class="card" id="us-opt-print"><h2>Options</h2>
+  <div class="row"><label>STEP from <select id="us-step">
+    <option value="auto">auto: layers if the part is stepped, else surface</option>
+    <option value="layers">layers (slabs: true planes and arcs)</option>
+    <option value="surface">surface (the toolbox's fitter on the mesh)</option>
+    <option value="faceted">faceted (exact triangles)</option></select></label></div>
+  <div class="row"><label><input type="checkbox" id="us-support"> keep support</label>
+   <label><input type="checkbox" id="us-brim"> keep skirt / brim</label>
+   <label><input type="checkbox" id="us-center" checked> move to the origin</label>
+   <label title="Save support, raft and wipe tower as separate bodies you can delete in CAD (skirt/brim are always saved separately)"><input type="checkbox" id="us-sup"> also export support as its own body</label>
+   <label title="Undo the elephant-foot, size and hole compensation the slicer wrote into the file"><input type="checkbox" id="us-comp" checked> undo slicer size compensation</label>
+   <label title="Engraved text and small notches in the STEP. keep: the printed layers, exact but stepped. fill: filled in, like Texture = peaks fills a grip, smooth and light. recognise: a smooth surface fitted through the layers, engraving cut back in. The STL always keeps them as printed.">engraving <select id="us-engr"><option value="keep">keep (stepped)</option><option value="fill">fill (smooth)</option><option value="recognise">recognise (smooth + text)</option></select></label> <label title="Screw threads printed standing up are found by their steady turn from layer to layer. mark: listed beside the part and marked in the STEP as named circles and an axis, with the pitch and nearest standard size. cylinder: the same, and the threaded stretch becomes a plain cylinder for your CAD program's thread tool. The STL keeps the printed threads.">threads <select id="us-thr"><option value="mark">mark</option><option value="cylinder">mark + plain cylinder</option><option value="off">off</option></select></label></div>
+  <div class="row"><label>Only objects named <input type="text" id="us-object" placeholder="all" size="14"></label>
+   <label>Plate <input type="number" id="us-plate" value="0" min="0" step="1" style="width:60px"></label></div>
+  <details><summary>Advanced</summary>
+   <div class="row"><label>Area from <select id="us-method"><option value="auto">auto</option><option value="walls">outer walls</option>
+     <option value="everything">every line (unlabelled G-code)</option></select></label>
+    <label>Grid <input type="number" id="us-res" value="0" min="0" step="0.05" style="width:70px"> mm (0 = auto)</label></div>
+   <div class="row"><label>STL triangles <input type="number" id="us-faces" value="100000" min="0" step="10000" style="width:100px"></label>
+    <label>Surface fitter <select id="us-engine"><option>classic</option><option>auto</option><option>ladder</option></select></label></div>
+  </details>
+ </div>
+ <div class="card"><div class="go"><button class="btn" id="b-unslice" onclick="runUnslice()" disabled>Unslice</button><button class="btn" id="b-unslice-stl" onclick="runUnslice(true)" disabled title="Only the STL: no STEP is made, so no layers attempt and no surface fitting. Seconds instead of minutes or hours on organic parts (figures, sculpts). Saved as name_unsliced.stl.">STL only (fast)</button><button class="btn cx hide" id="x-unslice" onclick="cancelJob('unslice')">Cancel</button><span class="hint" id="f-unslice">No file chosen</span></div>
+  <div class="alive" id="al-unslice"></div>
+  <div class="bar"><i id="bar-unslice"></i></div><pre id="log-unslice"></pre>
+  <div class="result" id="res-unslice"></div>
+  <p class="hint" id="us-out-print">The STL is saved beside the STEP, as <i>name</i>_unsliced.stl. <b>STL only (fast)</b> skips the STEP altogether: use it for organic parts (figures, sculpts), where a STEP can take an hour.</p></div>
+</section>
+
+</main>
+<footer class="foot">Unslice by Matthew Armstrong · <a href="https://github.com/The-Dorkknight/unslice">github.com/The-Dorkknight/unslice</a> · Source-available under the PolyForm Noncommercial License 1.0.0. No warranty: check every part before you rely on it. Also runs as a plug-in inside <a href="https://github.com/The-Dorkknight/twoo-step-cad-toolbox">Twoo STEP CAD Toolbox</a>.</footer>
+<input type="file" id="pick" class="hide">
+<script>
+window.UNSLICE_HOST={"backend": "browser", "version": "0.3.4-wip", "engine": "", "out": ""};
+const TOKEN="__TOKEN__";
+// Required Notice: Copyright Matthew Armstrong (https://github.com/The-Dorkknight)
+// Licensed under the PolyForm Noncommercial License 1.0.0. No warranty.
+// host.js: the few page helpers Unslice's tab (plugins/unslice/ui/tab.js) expects from whatever shows it. Inside Twoo
+// STEP CAD Toolbox the toolbox's own page provides them; here they are provided for Unslice on its own, with two
+// back ends: 'local' (the standalone app's server, server.py) and 'browser' (github.io: Python runs in this browser
+// tab through Pyodide, in a worker, and nothing is uploaded anywhere).
+const H=window.UNSLICE_HOST||{backend:'local'};
+const $=id=>document.getElementById(id);
+const sel={},UPLOADED={},RUN={};
+const KIND_TAB={unslice:'unslice'},KIND_NAME={unslice:'unslice'},NO_ORIG=['unslice'],NO_PREVIEW=['unslice'];  // no 3D viewer here
+window.TABS=['unslice'];
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+async function api(path,body){return BACKEND.api(path,body)}
+
+// ---- the local app: plain requests to server.py
+const LocalBackend={
+  async api(path,body){const r=await fetch(path,{method:body===undefined?'GET':'POST',headers:{'X-Token':TOKEN,'Content-Type':'application/json'},
+    body:body===undefined?undefined:JSON.stringify(body)});const j=await r.json();if(!r.ok)throw new Error(j.error||('HTTP '+r.status));return j},
+  async upload(file){const r=await fetch('/api/upload?name='+encodeURIComponent(file.name),{method:'POST',headers:{'X-Token':TOKEN},body:file});
+    const j=await r.json();if(!r.ok)throw new Error(j.error||'upload failed');return j.file},
+  reveal(jid){return this.api('/api/reveal',{job:jid})}};
+
+// ---- the browser: a Pyodide worker runs the same Python (docs/app/py/), files stay in this tab
+const BrowserBackend={files:{},jobs:{},worker:null,ready:null,seq:0,
+  boot(){if(this.worker)return;this.worker=new Worker('pyworker.js');this.worker.onmessage=e=>this.msg(e.data);
+    this.worker.onerror=e=>{for(const j of Object.values(this.jobs))if(j.state==='running'||j.state==='queued'){j.state='error';j.error='The Python worker stopped: '+(e.message||'out of memory?')}}},
+  msg(d){const j=this.jobs[d.id];if(!j)return;
+    if(d.type==='log')j.log.push(...String(d.text).split('\n'));
+    else if(d.type==='progress')j.progress=Math.max(j.progress,d.value);
+    else if(d.type==='start'){j.state='running';j.started=Date.now()}
+    else if(d.type==='done'){j.state='done';j.progress=1;j.summary=d.summary||'';j.main=d.main;
+      j.files=d.files.map(f=>({name:f.name,url:URL.createObjectURL(new Blob([f.data])),blob:new Blob([f.data])}))}
+    else if(d.type==='error'){j.state='error';j.error=d.error}},
+  async upload(file){const id='f'+(++this.seq);this.files[id]=file;this.boot();return id},
+  async api(path,body){
+    if(path==='/api/run'){const f=this.files[body.file];if(!f)throw new Error('Choose the file again');this.boot();
+      const id='j'+(++this.seq),buf=await f.arrayBuffer();
+      this.jobs[id]={state:'queued',progress:0,log:[],summary:'',error:'',files:[],started:null};
+      this.worker.postMessage({type:'run',id,name:f.name,data:buf,params:Object.assign({},body.params,{no_step:true})},[buf]);return{job:id}}
+    let m=path.match(/^\/api\/job\/([^?]+)(?:\?since=(\d+))?/);
+    if(m){const j=this.jobs[m[1]];if(!j)throw new Error('no such job');const since=+(m[2]||0);
+      return{state:j.state,progress:j.progress,log:j.log.slice(since),next:j.log.length,summary:j.summary,error:j.error,
+        files:j.files.map(f=>({name:f.name,url:f.url})),running_s:j.started&&j.state==='running'?(Date.now()-j.started)/1000:null}}
+    if(path==='/api/cancel'){const j=this.jobs[body.job];if(j&&(j.state==='running'||j.state==='queued')){j.state='cancelled';
+      this.worker.terminate();this.worker=null;this.boot()}return{ok:true}}
+    throw new Error('not available in the browser: '+path)},
+  download(jid){const j=this.jobs[jid];const f=j&&j.files.find(x=>x.name===j.main);return f?f.blob:null}};
+const BACKEND=H.backend==='browser'?BrowserBackend:LocalBackend;
+if(H.backend==='browser'){const real=window.fetch.bind(window);   // the tab reads a body list with fetch('/api/download/<job>')
+  window.fetch=(u,o)=>{const m=String(u).match(/^\/api\/download\/([^?]+)/);if(!m)return real(u,o);
+    const b=BrowserBackend.download(m[1]);return Promise.resolve(b?new Response(b):new Response('{"error":"not ready"}',{status:404}))}}
+
+// ---- the drop zone, starting a job and watching it (as the toolbox's page does, much simplified)
+function hookDrop(which,accept){const d=$('d-'+which),p=$('pick');
+  d.addEventListener('click',()=>{p.accept=accept;p.value='';p.onchange=()=>{if(p.files[0])upload(which,p.files[0])};p.click()});
+  d.addEventListener('dragover',e=>{e.preventDefault();d.classList.add('over')});
+  d.addEventListener('dragleave',()=>d.classList.remove('over'));
+  d.addEventListener('drop',e=>{e.preventDefault();d.classList.remove('over');const f=e.dataTransfer.files[0];if(f)upload(which,f)})}
+async function upload(which,file){const d=$('d-'+which),keep=d.innerHTML;d.innerHTML='<b>Reading '+esc(file.name)+'…</b>';
+  try{sel[which]=await BACKEND.upload(file);d.innerHTML='<b>'+esc(file.name)+'</b> ('+(file.size/1048576).toFixed(1)+' MB)<br><span class="hint">click or drop to choose another</span>';
+    d.classList.add('has');const fl=$('f-'+which);if(fl)fl.textContent=file.name;$('b-'+which).disabled=false;if(UPLOADED[which])UPLOADED[which]()}
+  catch(e){d.innerHTML=keep;alertLine(which,e.message)}}
+function alertLine(which,t){const l=$('log-'+which);if(l)l.textContent=t}
+async function start(which,kind,params){const b=$('b-'+which);b.disabled=true;const r=$('res-'+which);r.style.display='none';r.className='result';
+  $('log-'+which).textContent='';$('bar-'+which).style.width='0';
+  try{const j=await api('/api/run',{kind,file:sel[which],params});RUN[which]=j.job;watch(which,j.job)}
+  catch(e){alertLine(which,e.message);b.disabled=false}}
+async function cancelJob(which){const jid=RUN[which];if(jid)try{await api('/api/cancel',{job:jid})}catch(e){}}
+function watch(which,jid){let since=0;const log=$('log-'+which),bar=$('bar-'+which),al=$('al-'+which),res=$('res-'+which),x=$('x-'+which);
+  x.classList.remove('hide');
+  const poll=async()=>{let j;try{j=await api('/api/job/'+jid+'?since='+since)}catch(e){al.textContent=e.message;setTimeout(poll,1500);return}
+    if(j.log.length){log.textContent+=(log.textContent?'\n':'')+j.log.join('\n');log.scrollTop=log.scrollHeight}since=j.next;
+    bar.style.width=Math.round(100*j.progress)+'%';
+    al.textContent=j.state==='queued'?'Waiting for the job before it…':j.state==='running'?('Working… '+Math.round(j.running_s||0)+' s'+(H.backend==='browser'?' (in this browser tab: keep it open)':'')):'';
+    if(j.state==='done'||j.state==='error'||j.state==='cancelled'){x.classList.add('hide');$('b-'+which).disabled=!sel[which];al.textContent='';RUN[which]=null;
+      res.style.display='block';
+      if(j.state==='done'){res.className='result';const files=j.files.map(f=>'<li><a href="'+esc(f.url)+'" download="'+esc(f.name)+'">'+esc(f.name)+'</a></li>').join('');
+        res.innerHTML='<b>Done.</b> '+esc(j.summary||'').replace(/\n/g,'<br>')+(files?'<ul>'+files+'</ul>':'')+
+          (H.backend==='local'?'<button class="btn2" style="margin-top:8px" onclick="LocalBackend.reveal(\''+jid+'\')">Open the folder</button> <span class="hint">'+esc(j.folder||'')+'</span>':
+           '<p class="hint">Click a file to save it. Nothing left this computer.</p>')}
+      else{res.className='result err';res.innerHTML=j.state==='cancelled'?'<b>Cancelled.</b>':'<b>Failed:</b> '+esc(j.error||'')}
+      return}
+    setTimeout(poll,400)};poll()}
+
+// ---- the small pictures on the Bodies card: triangles (float32 xyz x 3, base64) seen from the front left, shaded
+function bpThumb(cv,b64){const s=atob(b64),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);
+  const T=new Float32Array(u.buffer),n=T.length/9,W=cv.width,Hh=cv.height,c=cv.getContext('2d');c.clearRect(0,0,W,Hh);if(!n)return;
+  const ca=Math.cos(-0.6),sa=Math.sin(-0.6),cb=Math.cos(-1.0),sb=Math.sin(-1.0),P=new Float32Array(T.length);
+  for(let i=0;i<T.length;i+=3){const x=T[i],y=T[i+1],z=T[i+2],x1=x*ca-y*sa,y1=x*sa+y*ca;P[i]=x1;P[i+1]=y1*sb+z*cb;P[i+2]=y1*cb-z*sb}
+  let a=1e9,b=-1e9,d=1e9,e=-1e9;for(let i=0;i<P.length;i+=3){a=Math.min(a,P[i]);b=Math.max(b,P[i]);d=Math.min(d,P[i+1]);e=Math.max(e,P[i+1])}
+  const k=0.9*Math.min(W/((b-a)||1),Hh/((e-d)||1)),ox=W/2-k*(a+b)/2,oy=Hh/2+k*(d+e)/2,order=[];
+  for(let t=0;t<n;t++){const o=t*9;order.push([(P[o+2]+P[o+5]+P[o+8])/3,t])}order.sort((p,q)=>q[0]-p[0]);
+  for(const[,t]of order){const o=t*9,ux=P[o+3]-P[o],uy=P[o+4]-P[o+1],uz=P[o+5]-P[o+2],vx=P[o+6]-P[o],vy=P[o+7]-P[o+1],vz=P[o+8]-P[o+2];
+    const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx,l=Math.hypot(nx,ny,nz)||1,v=Math.max(0.3,Math.min(1,0.45+0.55*Math.abs((nx*0.3+ny*0.6-nz*0.7)/l)));
+    c.fillStyle=c.strokeStyle='rgb('+Math.round(70*v)+','+Math.round(120*v)+','+Math.round(215*v)+')';c.lineWidth=0.6;c.beginPath();
+    c.moveTo(ox+k*P[o],oy-k*P[o+1]);c.lineTo(ox+k*P[o+3],oy-k*P[o+4]);c.lineTo(ox+k*P[o+6],oy-k*P[o+7]);c.closePath();c.fill();c.stroke()}}
+
+// ---- Quit, as the toolbox has it: stops the app (and any job); the page says so
+async function quitApp(){try{await api('/api/quit',{})}catch(e){}
+  document.body.innerHTML='<main><div class="card"><h2>Unslice has stopped</h2><p>You can close this tab. Start it again from its folder (Unslice-App-…).</p></div></main>'}
+
+// ---- what this copy can do, said once at the top
+function hostReady(){const chips=$('host-chips'),sub=$('host-sub'),note=$('host-note');const chip=(t,c)=>'<span class="chip '+(c||'')+'">'+esc(t)+'</span>';
+  if(H.backend==='browser'){sub.textContent='Running in your browser: your file stays on this computer.';
+    chips.innerHTML=chip('In the browser','ok')+chip('No STEP here: STL, drawings, body lists','warn');
+    note.innerHTML='First use downloads Python for the browser (about 40 MB, then cached). Big files are slower here than in the app. For a <b>STEP</b>, use the <a href="https://github.com/The-Dorkknight/unslice#readme">app or the Twoo STEP CAD Toolbox plug-in</a>.';note.classList.remove('hide')}
+  else{sub.textContent=H.out?'Files are saved in '+H.out:'';$('host-quit').classList.remove('hide');
+    chips.innerHTML=chip('On this computer','ok')+(H.engine?chip('STEP engine: '+H.engine,'ok'):chip('No STEP engine: STL, drawings, body lists','warn'));
+    if(!H.engine){note.innerHTML='For a <b>STEP</b>, put the <a href="https://github.com/The-Dorkknight/twoo-step-cad-toolbox">Twoo STEP CAD Toolbox</a> folder next to this one (and start it once, so it sets itself up), then start Unslice again. Everything else works now.';note.classList.remove('hide')}}
+  if(H.backend!=='local'||!H.engine){const s=$('us-opt-print');if(s){const h=document.createElement('p');h.className='hint';
+    h.textContent='Without a STEP engine, Unslice makes the STL (and the threads list and extra bodies); the STEP settings below are not used.';s.insertBefore(h,s.children[1])}}}
+
+</script>
+<script>window.addEventListener('error',e=>{const n=document.getElementById('host-note');if(n){n.textContent='Something on this page failed: '+e.message;n.classList.remove('hide')}});</script>
+<script>
+var US_MODE='print',US_GUESS=null;
+// 0.3.2: one plug-in, one kind, every mode. An STL-only result has no STEP for the 3D viewer, so the page is told not
+// to preview Unslice jobs while an STL-only one is started, and to again for the others.
+function usPreview(on){try{const i=NO_PREVIEW.indexOf('unslice');if(on&&i>=0)NO_PREVIEW.splice(i,1);if(!on&&i<0)NO_PREVIEW.push('unslice')}catch(e){}}
+hookDrop('unslice','.gcode,.gco,.g,.gc,.3mf,.ufp,.bgcode,.nc,.ngc,.tap,.cnc,.txt');
+// the STL-only button follows the main button (enabled once a file is chosen, disabled while a job runs)
+(function(){const a=$('b-unslice'),b=$('b-unslice-stl');if(!a||!b)return;const sync=()=>{b.disabled=a.disabled;
+  b.classList.toggle('hide',a.classList.contains('hide')||US_MODE!=='print')};sync();new MutationObserver(sync).observe(a,{attributes:true})})();
+// ---- machine mode (0.3.0): 3D printer, CNC router or laser (since 0.3.2 all one plug-in, told apart by the machine
+// setting); the switch says plainly what changes, and a dropped file is sniffed so a mismatch is caught early.
+const US_NAME={print:'3D printer',cnc:'CNC router',laser:'laser'};
+const US_WARN={print:'',
+  cnc:'<b>CNC router mode.</b> The file is read as a router\'s toolpath: the cutter you set below is swept along it and taken out of a block of stock. A 3D-printer file will look wild in this mode.',
+  laser:'<b>Laser mode.</b> The file is read as a laser\'s burn path: cuts become the part\'s outline (less half the beam width), engraving becomes areas. A 3D-printer or CNC file will look wild in this mode.'};
+const US_WHAT={print:$('us-what')?$('us-what').innerHTML:'',
+  cnc:'Unslice rebuilds the machined part: the swept cutter is taken out of the stock, giving a STEP and an STL. <b>Experimental</b>: tested on generated G-code only so far.',
+  laser:'Unslice rebuilds the laser-cut part: a DXF and SVG drawing, and a STEP of the sheet part at the thickness you give. <b>Experimental</b>: tested on generated G-code only so far.'};
+function usMode(m){US_MODE=m;
+  document.querySelectorAll('#us-mode button').forEach(b=>b.classList.toggle('on',b.dataset.m===m));
+  const w=$('us-mode-warn');w.innerHTML=US_WARN[m];w.classList.toggle('hide',!US_WARN[m]);
+  $('us-what').innerHTML=US_WHAT[m];
+  $('us-opt-print').classList.toggle('hide',m!=='print');$('us-opt-cnc').classList.toggle('hide',m!=='cnc');
+  $('us-opt-laser').classList.toggle('hide',m!=='laser');$('us-out-print').classList.toggle('hide',m!=='print');
+  $('us-bodies').classList.toggle('hide',m!=='print');
+  const b=$('b-unslice');b.textContent=m==='print'?'Unslice':(m==='cnc'?'Unslice (CNC)':'Unslice (laser)');
+  const s=$('b-unslice-stl');if(s)s.classList.toggle('hide',m!=='print'||b.classList.contains('hide'));
+  usShowGuess()}
+// a cheap look at the first 1.5 MB: the same rules as machine.guess() on the computer's side
+function usGuess(t){let e=0,neg=0,tool=0,m3=0,m4=0,m106=0,smax=0,zc=0,xy=0,z=null,ph=0,lh=0,ch=0;
+  const lines=t.split(/\r?\n/);const n=Math.min(lines.length,200000);
+  for(let i=0;i<n;i++){let L=lines[i];const c=(L.split(';')[1]||'')+((L.match(/\(([^)]*)\)/)||[])[1]||'');
+    if(c&&i<3000){if(/flavor|;layer|layer_change|feature|type:|cura|prusaslicer|orcaslicer|bambu|filament|nozzle/i.test(';'+c))ph++;
+      if(/lightburn|lasergrbl|laserweb|laser|engrav/i.test(c))lh++;if(/spindle|end ?mill|fusion|vectric|carbide|estlcam|router|mill|t\d+\s*d\s*=/i.test(c))ch++}
+    L=L.split(';')[0].replace(/\([^)]*\)/g,' ').toUpperCase();if(!L.trim())continue;
+    const w={};(L.match(/[A-Z]\s*[-+]?(?:\d+\.?\d*|\.\d+)/g)||[]).forEach(x=>{w[x[0]]=parseFloat(x.slice(1))});
+    if('M'in w){if(w.M===3)m3++;else if(w.M===4)m4++;else if(w.M===6)tool++;else if(w.M===106||w.M===107)m106++}
+    if('S'in w)smax=Math.max(smax,w.S);if('T'in w&&!('M'in w)&&!('G'in w))tool++;
+    if('G'in w&&[0,1,2,3].includes(w.G)){if('Z'in w){if(z!==null&&Math.abs(w.Z-z)>1e-6)zc++;z=w.Z}
+      if('X'in w||'Y'in w){xy++;if(z!==null&&z<-0.05&&w.G!==0)neg++;if('E'in w&&w.G===1)e++}}}
+  if(e>50||(ph>=3&&e>0))return{kind:'print',why:e+' extrusion moves'};
+  let c=0,l=0,why=[];if(neg>10){c+=3;why.push(neg+' cutting moves below Z0')}if(tool){c+=2;why.push('tool changes')}
+  if(smax>=3000){c+=2;why.push('spindle S'+smax)}c+=Math.min(ch,3);
+  if((m3||m4||m106)&&smax>0&&smax<=1000){l+=2;why.push('power S0-'+smax)}if(m4)l++;
+  if(zc<=4&&xy>20&&(m3||m4||m106)){l+=2;why.push('burning at one height')}l+=Math.min(lh,3);
+  if(Math.max(c,l)<2)return{kind:'unknown',why:''};return{kind:c>l?'cnc':'laser',why:why.join(', ')}}
+function usShowGuess(){const g=$('us-guess');if(!US_GUESS||US_GUESS.kind==='unknown'||US_GUESS.kind===US_MODE){g.classList.add('hide');return}
+  g.innerHTML='This file looks like <b>'+US_NAME[US_GUESS.kind]+'</b> G-code ('+esc(US_GUESS.why)+'), but the mode is '+US_NAME[US_MODE]+
+    '. <button type="button" class="btn2" onclick="usMode(\''+US_GUESS.kind+'\')">Switch to '+US_NAME[US_GUESS.kind]+'</button>';
+  g.classList.remove('hide')}
+function usSniff(f){US_GUESS=null;usShowGuess();if(!f)return;
+  if(/\.(3mf|ufp|bgcode)$/i.test(f.name)){US_GUESS={kind:'print',why:'a slicer package'};usShowGuess();return}
+  f.slice(0,1500000).text().then(t=>{US_GUESS=usGuess(t);usShowGuess()}).catch(()=>{})}
+(function(){const d=$('d-unslice'),p=$('pick');let mine=false;
+  d.addEventListener('drop',e=>{if(e.dataTransfer&&e.dataTransfer.files[0])usSniff(e.dataTransfer.files[0])});
+  d.addEventListener('click',()=>{mine=true});
+  p.addEventListener('change',()=>{if(mine&&p.files[0])usSniff(p.files[0]);mine=false})})();
+// ---- bodies (0.3.1): the toolbox's 0.12.4 recipe for a sliced plate. The list is made by a quick job of its own
+// (task list_bodies: reads the moves, no rebuild); unticked bodies go to the rebuild as skip_bodies, with the count
+// that was listed so the computer can refuse a list made for another file or other settings.
+var UB={list:null,file:null,count:0,sig:'',busy:false};
+function usBSig(){return [$('us-support').checked,$('us-brim').checked,$('us-object').value,$('us-plate').value].join('|')}
+function usBClear(){UB.list=null;UB.file=null;$('ub-g').innerHTML='';$('ub-bar').classList.add('hide');$('ub-s').textContent='';
+  $('ub-list').disabled=!sel['unslice']}
+UPLOADED['unslice']=(function(prev){return function(){usBClear();if(prev)prev()}})(UPLOADED['unslice']);
+async function usBodies(){if(UB.busy||!sel['unslice'])return;const st=$('ub-s'),btn=$('ub-list'),fid=sel['unslice'],sig=usBSig();
+  UB.busy=true;btn.disabled=true;usBClear();btn.disabled=true;st.textContent='Reading the moves…';
+  try{const jid=(await api('/api/run',{kind:'unslice',file:fid,params:{task:'list_bodies',include_support:$('us-support').checked,
+      include_brim:$('us-brim').checked,object:$('us-object').value,plate:$('us-plate').value}})).job;
+    for(;;){await new Promise(r=>setTimeout(r,700));const j=await api('/api/job/'+jid+'?since=99999');
+      if(j.state==='error'||j.state==='cancelled'){st.textContent=(j.error||'Listing stopped').replace(/^Error:\s*/,'');break}
+      if(j.state==='queued'||j.state==='scheduled')st.textContent='Waiting for a free slot…';
+      if(j.state==='done'){const r=await fetch('/api/download/'+jid+'?t='+TOKEN);const d=await r.json();
+        if(sel['unslice']!==fid){st.textContent='';break}
+        UB.list=d.bodies.map(b=>Object.assign(b,{keep:true}));UB.file=fid;UB.count=d.count;UB.sig=sig;UB.how=d.how;usBDraw();break}}}
+  catch(e){st.textContent=e.message}UB.busy=false;btn.disabled=!sel['unslice']}
+function usBDraw(){const L=UB.list,g=$('ub-g');g.innerHTML='';$('ub-bar').classList.toggle('hide',L.length<2);
+  $('ub-s').textContent=L.length===1?'This plate is one single body, so there is nothing to leave out.':
+    L.length+' separate bodies ('+(UB.how==='objects'?'the objects the slicer named':'separate footprints on the bed')+'). Untick the ones to leave out.';
+  L.forEach(b=>{const d=document.createElement('label');d.style.cssText='display:block;border:1px solid var(--line);border-radius:8px;padding:6px;cursor:pointer;text-align:center';
+   const cv=document.createElement('canvas');cv.width=150;cv.height=100;cv.style.cssText='width:100%;height:auto;background:var(--bg);border-radius:5px';
+   const sz=b.size.map(x=>+x.toFixed(x<10?2:1)).join(' × ');
+   d.innerHTML='<div><input type="checkbox" '+(b.keep?'checked':'')+'> <b>Body '+b.n+'</b>'+(b.name?' <span class="hint">'+esc(b.name)+'</span>':'')+'</div>';d.insertBefore(cv,d.firstChild);
+   d.insertAdjacentHTML('beforeend','<div class="hint">'+sz+' mm<br>about '+(b.plastic>=1000?(b.plastic/1000).toFixed(2)+' cm³':b.plastic.toFixed(0)+' mm³')+' of plastic · '+b.layers+' layers</div>');
+   const cb=d.querySelector('input');cb.onchange=()=>{b.keep=cb.checked;d.style.opacity=b.keep?1:0.4;usBCount()};d.style.opacity=b.keep?1:0.4;
+   if(b.tris&&typeof bpThumb==='function')try{bpThumb(cv,b.tris)}catch(e){}g.appendChild(d)});usBCount()}
+function usBSet(m){if(!UB.list)return;UB.list.forEach(b=>b.keep=m==='all'?true:m==='none'?false:!b.keep);usBDraw()}
+function usBCount(){const L=UB.list||[],k=L.filter(b=>b.keep).length;$('ub-c').textContent=k+' of '+L.length+' kept'+(k===0?' — keep at least one':'')}
+// what the rebuild gets: {} (nothing left out), a refusal sentence, or the numbers to leave out
+function usBParams(){if(!UB.list)return{};const out=UB.list.filter(b=>!b.keep).map(b=>b.n);if(!out.length)return{};
+  if(UB.file!==sel['unslice'])return{bad:'The list of bodies belongs to another file. List the bodies again, or tick them all.'};
+  if(UB.sig!==usBSig())return{bad:'Support, brim, the object name or the plate changed since the bodies were listed. List them again.'};
+  if(out.length===UB.list.length)return{bad:'Every body is unticked, so there is nothing to rebuild. Keep at least one.'};
+  return{skip_bodies:out.join(','),skip_bodies_of:UB.count}}
+function runUnslice(stlOnly){
+  if(US_MODE==='laser'){usPreview(true);start('unslice','unslice',{machine:'laser',kerf:$('ul-kerf').value,thickness:$('ul-thick').value,
+    engrave_depth:$('ul-depth').value,cuts:$('ul-cuts').value});return}
+  if(US_MODE==='cnc'){usPreview(true);start('unslice','unslice',{machine:'cnc',tool_d:$('uc-d').value,tool:$('uc-tool').value,v_angle:$('uc-ang').value,
+    stock_top:$('uc-top').value,stock_thickness:$('uc-th').value,stock_margin:$('uc-margin').value,keep:$('uc-keep').value});return}
+  const bx=usBParams();if(bx.bad){$('log-unslice').textContent=bx.bad;return}
+  usPreview(!stlOnly);
+  start('unslice','unslice',{...bx,machine:'print',stl_only:!!stlOnly,step:$('us-step').value, method:$('us-method').value,
+  include_support:$('us-support').checked, include_brim:$('us-brim').checked, recenter:$('us-center').checked, undo_compensation:$('us-comp').checked, engraving:$('us-engr').value, threads:$('us-thr').value, export_support:$('us-sup').checked,
+  object:$('us-object').value, plate:$('us-plate').value, resolution:$('us-res').value, faces:$('us-faces').value,
+  engine:$('us-engine').value})}
+
+</script>
+<script>hostReady();</script>
+</body>
+</html>

@@ -18,7 +18,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 FOLDER = os.path.join(os.path.dirname(HERE), "plugins", "unslice")
 
 
-def pack(out=None):
+SIBLINGS = []                                   # 0.3.2: one plug-in; the helpers were merged into it
+
+
+def pack(out=None, folder=None):
+    """One drop-in zip per plug-in folder: Unslice itself, and (0.2.9) its STL-only sibling, which needs it."""
+    FOLDER = folder or globals()["FOLDER"]
     with open(os.path.join(FOLDER, "plugin.json"), encoding="utf-8") as f:
         man = json.load(f)
     out = out or os.path.join(os.path.dirname(HERE), "%s-dropin-%s.zip" % (man["id"], man["version"]))
@@ -35,3 +40,5 @@ def pack(out=None):
 
 if __name__ == "__main__":
     print(pack(sys.argv[1] if len(sys.argv) > 1 else None))
+    for sib in SIBLINGS:                     # STL only (0.2.9), laser and CNC (0.3.0): each needs Unslice beside it
+        print(pack(None, sib))

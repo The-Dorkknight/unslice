@@ -111,6 +111,8 @@ def _t(s):
 def _memory_budget():
     """Bytes we may use: half of what is free now, and never more than 1.2 GB (the 2 GB target of an old laptop,
     with room for Python and the libraries)."""
+    if os.environ.get("UNSLICE_MEMORY_MB"):          # the browser page (0.3.3): WebAssembly has less room
+        return float(os.environ["UNSLICE_MEMORY_MB"]) * 2 ** 20
     try:
         import psutil
         return min(0.5 * psutil.virtual_memory().available, 1.2 * 2 ** 30)
@@ -126,13 +128,14 @@ class Prep:
         self.__dict__.update(kw)
 
 
-def prepare(src, opts, log=lambda s: None, progress=lambda f: None):
-    t0 = time.time()
-    rep = Report()
+def read_layers(src, opts, log=lambda s: None, progress=lambda f: None, rep=None, hb=None):
+    """Read a sliced file and pick the moves the rebuild uses (support, skirt, other objects left out as the options
+    say): (parsed, layers). Shared by prepare() and the body list (plate.py), so both see the same plate."""
+    rep = rep if rep is not None else Report()
     lines, where = readers.open_lines(src, int(opts.get("plate") or 0), log)
     size = os.path.getsize(src)
     log("Reading %s (%s, %.1f MB)" % (os.path.basename(src), where, size / 2 ** 20))
-    hb = Heartbeat(log)
+    hb = hb or Heartbeat(log)
     est_lines = max(1, size // 22)                  # a G-code line is about 22 bytes on average
     parsed = G.parse(lines, filament_d=float(opts.get("filament") or 1.75), log=log,
                      heartbeat=lambda n: (hb("reading lines", min(n, est_lines), est_lines),
@@ -153,6 +156,18 @@ def prepare(src, opts, log=lambda s: None, progress=lambda f: None):
     if not layers:
         raise ValueError("no extrusion of the part itself was found (only support, skirt or start code?)")
     layers = _inside_objects(layers, parsed.object_defs, log)
+    return parsed, layers
+
+
+def prepare(src, opts, log=lambda s: None, progress=lambda f: None):
+    t0 = time.time()
+    rep = Report()
+    hb = Heartbeat(log)
+    parsed, layers = read_layers(src, opts, log, progress, rep, hb)
+    if opts.get("skip_bodies"):                     # 0.3.1: bodies unticked on the tab, before anything is rebuilt
+        from . import plate
+        layers = plate.apply(layers, opts["skip_bodies"], opts.get("skip_bodies_of") or None, log)
+        rep.notes.append("Bodies left out before rebuilding: %s" % opts["skip_bodies"])
     method = opts.get("method") or "auto"
     if method == "auto":
         method = "walls" if parsed.types_present else "everything"
@@ -322,6 +337,13 @@ def build_mesh(prep, stl_out, log=lambda s: None, progress=lambda f: None):
 
 def _groups(layers, parsed, opts):
     names = {p.obj for L in layers for p in L.paths}
+    if "" in names and len(names) > 2:              # a few lines outside every object (a wipe, a prime line)
+        n_un = sum(1 for L in layers for p in L.paths if not p.obj)
+        n_all = sum(len(L.paths) for L in layers)
+        if n_un < 0.05 * n_all:
+            for L in layers:
+                L.paths = [p for p in L.paths if p.obj]
+            names.discard("")
     if (opts.get("objects", "separate") != "together" and len(names) > 1 and "" not in names):
         out = []
         for nm in sorted(names):
@@ -359,6 +381,17 @@ def _weld32(v, f):
     return u.astype(np.float64), _no_duplicates(f2[ok])
 
 
+def _open_edges(v, f):
+    """'N open edges, M edges shared by more than two triangles' of a mesh, for the log."""
+    try:
+        e = np.sort(np.vstack([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]), axis=1)
+        _u, c = np.unique(e, axis=0, return_counts=True)
+        return "%d open edge(s), %d edge(s) shared by more than two triangles" % (int((c == 1).sum()),
+                                                                               int((c > 2).sum()))
+    except MemoryError:
+        return "not closed"
+
+
 def _thin(v, f, target, was_closed, log):
     """Fewer triangles, same shape (pyfqmr, quadric error): first a pass that only removes triangles from flat
     and evenly curved areas, then, if still above `target`, a plain reduction. The smallest result that is still
@@ -372,19 +405,33 @@ def _thin(v, f, target, was_closed, log):
     n0 = len(f)
     cv, cf = np.asarray(v, np.float64), np.asarray(f, np.int32)
     tries = []
-    for lossless in (True, False):
-        if not lossless and len(cf) <= target:
-            break
+
+    def reduce(av, af, lossless, goal=0):
         s = pyfqmr.Simplify()
-        s.setMesh(cv, cf)
+        s.setMesh(av, af)
         if lossless:
             s.simplify_mesh_lossless(epsilon=1e-4, verbose=0)
         else:
-            s.simplify_mesh(target_count=int(target), aggressiveness=5, preserve_border=True, verbose=0)
-        cv, cf, _n = s.getMesh()
+            s.simplify_mesh(target_count=int(goal), aggressiveness=5, preserve_border=True, verbose=0)
+        rv, rf, _n = s.getMesh()
         del s
-        cf = _no_duplicates(np.asarray(cf, np.int64)).astype(np.int32)
-        tries.append(_weld32(np.asarray(cv, np.float64), np.asarray(cf, np.int64)))
+        rf = _no_duplicates(np.asarray(rf, np.int64)).astype(np.int32)
+        return _weld32(np.asarray(rv, np.float64), np.asarray(rf, np.int64))
+    lv, lf = reduce(cv, cf, True)
+    tries.append((lv, lf))
+    # 0.3.0: a plain reduction to the target that opens the surface used to fall straight back to the lossless pass
+    # (seen on a whole Bambu plate of jewellery: 1,883,400 -> 1,023,720 when 100,000 was asked). Now the target is
+    # doubled until a reduction stays closed (at most four tries), and the log says why each one was refused.
+    goal = int(target)
+    for _k in range(4):
+        if len(lf) <= goal:
+            break
+        tv, tf = reduce(lv.astype(np.float64), lf.astype(np.int32), False, goal)
+        if not was_closed or closed_check(tv, tf):
+            tries.append((tv, tf))
+            break
+        log("  reducing to %d triangles opened the surface (%s); trying %d" % (goal, _open_edges(tv, tf), goal * 2))
+        goal *= 2
     for tv, tf in reversed(tries):                    # the smallest first
         if was_closed and not closed_check(tv, tf):
             continue

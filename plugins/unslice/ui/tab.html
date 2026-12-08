@@ -1,10 +1,50 @@
 <section id="p-unslice" class="hide">
- <div class="card"><h2>Sliced file</h2>
-  <div class="drop" id="d-unslice"><b>Drop a sliced file here</b> (.gcode, .gcode.3mf, .ufp, .bgcode)<br>or click to choose</div>
-  <p class="hint">Unslice rebuilds the part from the printer's moves: a closed STL, then a STEP. Supports, skirts, brims and
+ <style>
+  #us-mode{display:flex;gap:6px;margin:4px 0 8px}
+  #us-mode button{flex:1;font-size:1.15em;font-weight:700;padding:14px 8px;border-radius:10px;border:2px solid #8884;
+   background:transparent;color:inherit;cursor:pointer}
+  #us-mode button.on{border-color:#e07a1f;background:#e07a1f22}
+  .us-warn{border-left:5px solid #d33;background:#d331;padding:8px 10px;border-radius:6px;margin:6px 0}
+  .us-note{border-left:5px solid #e07a1f;background:#e07a1f18;padding:8px 10px;border-radius:6px;margin:6px 0}
+ </style>
+ <div class="card"><h2>Machine</h2>
+  <div id="us-mode" role="radiogroup" aria-label="Machine the G-code was made for">
+   <button type="button" data-m="print" class="on" onclick="usMode('print')" title="G-code from a slicer (Cura, PrusaSlicer, OrcaSlicer, Bambu Studio)">3D printer</button>
+   <button type="button" data-m="cnc" onclick="usMode('cnc')" title="G-code from CAM for a CNC router or mill">CNC router</button>
+   <button type="button" data-m="laser" onclick="usMode('laser')" title="G-code for a laser cutter or engraver (GRBL, LightBurn, LaserGRBL)">Laser</button>
+  </div>
+  <div class="us-warn hide" id="us-mode-warn"></div>
+  <div class="us-note hide" id="us-guess"></div>
+ </div>
+ <div class="card"><h2>G-code file</h2>
+  <div class="drop" id="d-unslice"><b>Drop a G-code file here</b> (.gcode, .gcode.3mf, .ufp, .bgcode, .nc, .ngc, .tap)<br>or click to choose</div>
+  <p class="hint" id="us-what">Unslice rebuilds the part from the printer's moves: a closed STL, then a STEP. Supports, skirts, brims and
    prime towers are left out unless you tick them. <b>Experimental</b>: tested on generated G-code only so far.</p>
  </div>
- <div class="card"><h2>Options</h2>
+ <div class="card" id="us-bodies"><h2>Bodies</h2>
+  <p class="hint" style="margin:0 0 8px">A plate with several separate parts can be rebuilt with some of them left out. List the bodies, untick the ones you do not want, then Unslice. It only reads the moves (nothing is rebuilt), and nothing is unticked until you do it. A body is an object the slicer named, or else a separate footprint on the bed (parts that touch are one body).</p>
+  <div class="row" style="margin-top:0"><button class="btn2" id="ub-list" type="button" disabled onclick="usBodies()">List the bodies…</button><span class="hint" id="ub-s"></span></div>
+  <div class="row hide" id="ub-bar"><button class="btn2" type="button" onclick="usBSet('all')">Keep all</button><button class="btn2" type="button" onclick="usBSet('none')">Keep none</button><button class="btn2" type="button" onclick="usBSet('inv')">Swap</button><span class="hint" id="ub-c"></span></div>
+  <div id="ub-g" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:8px"></div>
+ </div>
+ <div class="card hide" id="us-opt-laser"><h2>Laser options</h2>
+  <div class="row"><label title="Width of the cut the beam makes. Each cut takes half of it from each side, so the part comes back smaller than the path by this much, and holes bigger.">Beam width (kerf) <input type="number" id="ul-kerf" value="0.15" min="0" step="0.01" style="width:80px"> mm</label>
+   <label title="The G-code does not say how thick the sheet was: this is for the STEP.">Sheet thickness <input type="number" id="ul-thick" value="3" min="0.01" step="0.1" style="width:80px"> mm</label>
+   <label title="How deep engraving is cut into the top of the STEP (0 = only in the drawing).">Engraving depth <input type="number" id="ul-depth" value="0.2" min="0" step="0.05" style="width:80px"> mm</label></div>
+  <div class="row"><label title="auto: closed paths burned with at least half the energy of the strongest are cuts, weaker ones are engraved outlines. none: engraving only.">Cuts <select id="ul-cuts"><option value="auto">auto (strong closed paths)</option><option value="all">every closed path</option><option value="none">none (engraving only)</option></select></label></div>
+  <p class="hint">Out: <i>name</i>_laser.dxf and .svg (layers PART, ENGRAVE, CUT_PATH, SCORE), and <i>name</i>_laser.step with its STL.</p>
+ </div>
+ <div class="card hide" id="us-opt-cnc"><h2>CNC options</h2>
+  <div class="row"><label title="The G-code only records where the tip of the tool went, not how big the cutter was. 0 = take it from the file's comments if the CAM program wrote it, else 3.175 mm with a warning.">Tool diameter <input type="number" id="uc-d" value="0" min="0" step="0.1" style="width:80px"> mm (0 = from the file)</label>
+   <label>Tool shape <select id="uc-tool"><option value="auto">auto</option><option value="flat">flat end mill</option><option value="ball">ball nose</option><option value="vbit">V-bit</option></select></label>
+   <label>V-bit angle <input type="number" id="uc-ang" value="90" min="10" max="170" step="1" style="width:70px">°</label></div>
+  <div class="row"><label title="Z of the top of the stock. auto: Z0 when the cuts go below it (the usual CAM set-up).">Stock top <input type="text" id="uc-top" value="auto" style="width:70px"></label>
+   <label title="auto: as deep as the deepest cut, so the deepest cuts go through.">Stock thickness <input type="text" id="uc-th" value="auto" style="width:70px"> mm</label>
+   <label>Stock margin <input type="number" id="uc-margin" value="2" min="0" step="0.5" style="width:70px"> mm</label>
+   <label title="part: pieces cut free of the stock are kept, the frame round them dropped">Keep <select id="uc-keep"><option value="part">the part</option><option value="all">the whole block</option></select></label></div>
+  <p class="hint">Flat end mill at fixed depths (pockets, profiles, holes): an exact STEP with true arcs. Ball nose, V-bit or 3D moves: the STL is the carved surface and the STEP is terraced from it.</p>
+ </div>
+ <div class="card" id="us-opt-print"><h2>Options</h2>
   <div class="row"><label>STEP from <select id="us-step">
     <option value="auto">auto: layers if the part is stepped, else surface</option>
     <option value="layers">layers (slabs: true planes and arcs)</option>
@@ -26,9 +66,9 @@
     <label>Surface fitter <select id="us-engine"><option>classic</option><option>auto</option><option>ladder</option></select></label></div>
   </details>
  </div>
- <div class="card"><div class="go"><button class="btn" id="b-unslice" onclick="runUnslice()" disabled>Unslice</button><button class="btn cx hide" id="x-unslice" onclick="cancelJob('unslice')">Cancel</button><span class="hint" id="f-unslice">No file chosen</span></div>
+ <div class="card"><div class="go"><button class="btn" id="b-unslice" onclick="runUnslice()" disabled>Unslice</button><button class="btn" id="b-unslice-stl" onclick="runUnslice(true)" disabled title="Only the STL: no STEP is made, so no layers attempt and no surface fitting. Seconds instead of minutes or hours on organic parts (figures, sculpts). Saved as name_unsliced.stl.">STL only (fast)</button><button class="btn cx hide" id="x-unslice" onclick="cancelJob('unslice')">Cancel</button><span class="hint" id="f-unslice">No file chosen</span></div>
   <div class="alive" id="al-unslice"></div>
   <div class="bar"><i id="bar-unslice"></i></div><pre id="log-unslice"></pre>
   <div class="result" id="res-unslice"></div>
-  <p class="hint">The STL is saved beside the STEP, as <i>name</i>_unsliced.stl.</p></div>
+  <p class="hint" id="us-out-print">The STL is saved beside the STEP, as <i>name</i>_unsliced.stl. <b>STL only (fast)</b> skips the STEP altogether: use it for organic parts (figures, sculpts), where a STEP can take an hour.</p></div>
 </section>

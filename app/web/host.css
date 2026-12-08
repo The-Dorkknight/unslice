@@ -1,0 +1,39 @@
+/* Unslice on its own: the tab's own markup (cards, rows, drop zone, buttons) in a light workshop look.
+   The tab is shared with Twoo STEP CAD Toolbox, so only its class names are styled here. */
+:root{color-scheme:light dark;--bg:light-dark(#f6f7f9,#14171b);--card:light-dark(#fff,#1c2026);--ink:light-dark(#15181c,#e7eaee);
+ --mute:light-dark(#5b6570,#9aa5b1);--line:light-dark(#dde1e6,#2c323a);--acc:#e07a1f;--acc2:light-dark(#b85c0c,#ffa95c);--ok:light-dark(#2e7d32,#81c784);--bad:light-dark(#c62828,#ef9a9a)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+a{color:var(--acc2)}
+.hide{display:none!important}
+.top{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;justify-content:space-between;padding:14px max(3vw,14px);background:var(--card);border-bottom:1px solid var(--line)}
+.brand{display:flex;gap:12px;align-items:center}.brand b{font-size:22px;letter-spacing:-.01em}
+.ver{color:var(--mute);font-size:13px}.sub{color:var(--mute);font-size:13px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-size:12.5px;padding:4px 10px;border-radius:99px;border:1px solid var(--line);background:var(--bg)}
+.chip.ok{border-color:var(--ok);color:var(--ok)}.chip.warn{border-color:var(--acc);color:var(--acc2)}
+.note{margin:12px max(3vw,14px) 0;padding:10px 14px;border-left:5px solid var(--acc);background:light-dark(#fff4e8,#2a2016);border-radius:6px}
+main{max-width:1100px;margin:0 auto;padding:16px max(3vw,14px) 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:0 0 14px}
+.card h2{font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--mute);margin:0 0 10px}
+.row{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:8px 0}
+.row label{display:inline-flex;gap:6px;align-items:center}
+.hint{color:var(--mute);font-size:13.5px}
+input,select{font:inherit;font-size:15px;padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink)}
+input[type=checkbox]{width:18px;height:18px;accent-color:var(--acc)}
+.btn,.btn2{font:inherit;font-weight:650;border-radius:9px;cursor:pointer;min-height:44px;padding:8px 18px}
+.btn{background:var(--acc);color:#fff;border:0}.btn:disabled{opacity:.45;cursor:default}
+.btn2{background:transparent;color:var(--ink);border:1px solid var(--line)}.btn2:disabled{opacity:.45}
+.btn:focus-visible,.btn2:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.go{display:flex;flex-wrap:wrap;gap:10px}
+.drop{border:2px dashed var(--line);border-radius:12px;padding:26px 14px;text-align:center;cursor:pointer;background:var(--bg)}
+.drop.over,.drop:hover{border-color:var(--acc)}.drop.has{border-style:solid;border-color:var(--ok)}
+.alive{color:var(--mute);font-size:13px;margin-top:8px;min-height:1.2em}
+.bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin:6px 0}.bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .3s}
+pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;max-height:280px;overflow:auto;font-size:12.5px;white-space:pre-wrap;margin:6px 0}
+pre:empty{display:none}
+.result{display:none;margin-top:8px;padding:12px 14px;border-radius:9px;border:1px solid var(--ok)}
+.result.err{border-color:var(--bad)}.result ul{margin:8px 0 0;padding-left:20px}
+details summary{cursor:pointer;font-weight:600;margin:8px 0}
+.foot{max-width:1100px;margin:0 auto;padding:10px max(3vw,14px) 30px;color:var(--mute);font-size:12.5px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}

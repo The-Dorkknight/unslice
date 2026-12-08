@@ -14,6 +14,7 @@ Prints the toolbox worker's "@@" lines: {"l": log} {"p": progress} {"s": summary
 from __future__ import annotations
 
 import json
+import math
 import os
 import sys
 import time
@@ -535,9 +536,35 @@ def main(path):
                         tries[i] = tries.get(i, 0) + 1
                 if not built:
                     rungs = sections_as_slabs(s)
+                    log("  (%.0f s in so far)" % (time.time() - t0))
                     log("Piece %d/%d: the loft from Z%.2f to Z%.2f is stacked as %d slabs instead" % (
                         i + 1, len(slabs), z0, z1, len(rungs)))
-                    block = carve(_tree_fuse([extrude(q, tol, straight)[0] for q in rungs]), z0, z1, printed=True)
+                    budget = spec.get("stack_budget_s")
+                    prisms = [extrude(q, tol, straight)[0] for q in rungs]
+                    nf = sum(core._count_faces(x) for x in prisms)
+                    if budget and nf > int(spec.get("stack_face_limit") or 12000):
+                        # an organic part (every layer a different detailed outline): the stack would be a stepped
+                        # STEP of tens of thousands of faces that takes ages to join, check and save, and that no CAD
+                        # program enjoys. Stop here; the mesh route gives the STL in seconds.
+                        raise RuntimeError(
+                            "stacking the %d layers from Z%.2f to Z%.2f would make about %d faces (organic shape?); "
+                            "the layers route stops here" % (len(rungs), z0, z1, nf))
+                    if budget and len(prisms) > 40:
+                        # join the first 20, time it, project (joining slows as the stack grows: n log n), stop early
+                        # if it will not do. Measured on this computer, so a slow PC gives up sooner, not later.
+                        ts = time.time()
+                        first = _tree_fuse(prisms[:20])
+                        n20 = len(prisms) / 20.0
+                        est = (time.time() - ts) * n20 * max(1.0, math.log2(n20)) * 1.5
+                        log("  joined the first 20 of %d slices in %.1f s: about %d s for the lot" % (
+                            len(prisms), time.time() - ts, est))
+                        if est > float(budget):
+                            raise RuntimeError(
+                                "stacking the %d layers from Z%.2f to Z%.2f would take about %d min on this computer "
+                                "(organic shape?); the layers route stops here" % (len(rungs), z0, z1,
+                                                                                  max(1, round(est / 60))))
+                        prisms = [first] + prisms[20:]
+                    block = carve(_tree_fuse(prisms), z0, z1, printed=True)
                     if not join(block, "the stacked layers from Z%.2f" % z0, soft=bool(marks)):
                         j, (shape, want, n) = marks.pop()       # an older loft is what went wrong
                         del used[n:]

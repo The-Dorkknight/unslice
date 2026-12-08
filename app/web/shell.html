@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Unslice</title>
+<meta name="description" content="Unslice: rebuild a part from G-code (3D printer, CNC router or laser). Source-available, non-commercial.">
+<style>
+/*CSS*/
+</style>
+</head>
+<body>
+<header class="top">
+ <div class="brand"><svg viewBox="0 0 32 32" width="34" height="34" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 26h20M8 21h16M10 16h12M12 11h8"/><path d="M16 4v3" stroke="#e07a1f"/></g></svg>
+  <div><b>Unslice</b> <span class="ver">__VERSION__ · work in progress</span><div class="sub" id="host-sub"></div></div></div>
+ <div class="chips"><span id="host-chips" class="chips"></span><button class="btn2 hide" id="host-quit" type="button" onclick="quitApp()">Quit</button></div>
+</header>
+<div class="note hide" id="host-note"></div>
+<main>
+<!--TAB-->
+</main>
+<footer class="foot">Unslice by Matthew Armstrong · <a href="https://github.com/The-Dorkknight/unslice">github.com/The-Dorkknight/unslice</a> · Source-available under the PolyForm Noncommercial License 1.0.0. No warranty: check every part before you rely on it. Also runs as a plug-in inside <a href="https://github.com/The-Dorkknight/twoo-step-cad-toolbox">Twoo STEP CAD Toolbox</a>.</footer>
+<input type="file" id="pick" class="hide">
+<script>
+/*CONFIG*/
+const TOKEN="__TOKEN__";
+/*HOST*/
+</script>
+<script>window.addEventListener('error',e=>{const n=document.getElementById('host-note');if(n){n.textContent='Something on this page failed: '+e.message;n.classList.remove('hide')}});</script>
+<script>
+/*TAB*/
+</script>
+<script>hostReady();</script>
+</body>
+</html>

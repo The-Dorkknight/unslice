@@ -85,8 +85,46 @@ def shape_nut_block(z):
     return box(98, 98, 122, 122).difference(_thread_ring(110, 110, z, 10.0, 10.0 - 1.0825 * 1.5, 1.5))
 
 
+def shape_blob(z):
+    """An organic test part: a bumpy blob about 60 mm across and 56 mm tall (a sphere with lobes that twist with
+    height), the kind of shape a figurine or sculpt gives: every layer a different smooth outline."""
+    zc = z - 28.0
+    if abs(zc) >= 28.0:
+        return None
+    base = math.sqrt(28.0 ** 2 - zc ** 2)
+    pts = []
+    for k in range(240):
+        th = 2 * math.pi * k / 240
+        r = base * (1 + 0.12 * math.sin(5 * th + z / 9.0) + 0.05 * math.sin(11 * th - z / 4.0))
+        pts.append((110 + r * math.cos(th), 110 + r * math.sin(th)))
+    return Polygon(pts).buffer(0)
+
+
+def shape_charms(z):
+    """A plate of small organic pieces (like a jewellery set): five lumpy pendants about 14 mm across and 12 mm tall
+    and a ring, spread over the bed; every layer a different smooth outline for each."""
+    from shapely.ops import unary_union
+    out = []
+    for k, (cx, cy) in enumerate(((80, 80), (110, 80), (140, 80), (80, 120), (110, 120))):
+        zc = z - 6.0
+        if abs(zc) >= 6.0:
+            continue
+        base = 7.0 * math.sqrt(1 - (zc / 6.0) ** 2)
+        pts = []
+        for j in range(120):
+            th = 2 * math.pi * j / 120
+            r = base * (1 + 0.15 * math.sin((3 + k) * th + z / 2.0) + 0.06 * math.sin(9 * th - z))
+            pts.append((cx + r * math.cos(th), cy + r * math.sin(th)))
+        out.append(Polygon(pts).buffer(0))
+    if z < 4.0:                                   # a ring 4 mm tall, its band swelling in the middle
+        t = 1.2 + 0.6 * math.sin(math.pi * z / 4.0)
+        out.append(Point(140, 120).buffer(9.0 + t, 96).difference(Point(140, 120).buffer(9.0 - t, 96)))
+    return unary_union(out) if out else None
+
+
 SHAPES = {"box_hole": (shape_box_hole, 10.0), "cone": (shape_cone, 15.0), "tee": (shape_tee, 10.0),
-          "bolt": (shape_bolt, 14.0), "nut_block": (shape_nut_block, 12.0)}
+          "bolt": (shape_bolt, 14.0), "nut_block": (shape_nut_block, 12.0),
+          "blob": (shape_blob, 56.0), "charms": (shape_charms, 12.0)}
 
 
 def true_volume(name, h=0.2, first=0.2):
@@ -193,7 +231,8 @@ def _compensate(geom, comp, first):
     return unary_union(out)
 
 
-def write(name, flavor, path, h=0.2, w=0.42, support=False, skirt=True, arcs=None, comp=None, klipper_objects=False):
+def write(name, flavor, path, h=0.2, w=0.42, support=False, skirt=True, arcs=None, comp=None, klipper_objects=False,
+          bambu_objects=False):
     fn, top = SHAPES[name]
     arcs = (flavor == "bambu") if arcs is None else arcs
     lab = LABELS[flavor]
@@ -253,7 +292,31 @@ def write(name, flavor, path, h=0.2, w=0.42, support=False, skirt=True, arcs=Non
         inobj = False
         cur = None
         area = (w - h) * h + math.pi * (h / 2) ** 2
+        if bambu_objects:                          # Bambu Studio: "; start printing object, unique label id: N"
+            comps = list(getattr(geom, "geoms", [geom]))
+            centres = [(110.0 + 30 * ((i % 3) - 1), 80.0 + 40 * (i // 3)) for i in range(6)]
+
+            def which(pts):
+                x, y = pts[0]
+                return min(range(len(centres)), key=lambda i: (centres[i][0] - x) ** 2 + (centres[i][1] - y) ** 2)
+            keyed = sorted(((which(pts) if cat != "skirt" else -1, cat, pts) for cat, pts in paths),
+                           key=lambda t: t[0])
+            paths = []
+            for oid, cat, pts in keyed:
+                paths.append(("@obj", oid))
+                paths.append((cat, pts))
+            del comps
+        cur_obj = None
         for cat, pts in paths:
+            if cat == "@obj":
+                if pts != cur_obj:
+                    if cur_obj is not None and cur_obj >= 0:
+                        W("; stop printing object, unique label id: %d\n" % (100 + cur_obj))
+                    if pts >= 0:
+                        W("; start printing object, unique label id: %d\n" % (100 + pts))
+                    cur_obj = pts
+                    cur = None
+                continue
             if klipper_objects and not inobj and cat != "skirt":
                 W("EXCLUDE_OBJECT_START NAME=part\n")      # the skirt is drawn outside every object
                 inobj = True

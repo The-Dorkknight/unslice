@@ -63,6 +63,17 @@ def convert_layers(slabs_json, mesh_stl, step_out, tol=0.02, max_dev=0.3, log=la
                         log, progress, quiet_limit)
 
 
+def convert_machined(spec, log=lambda s: None, progress=lambda f: None, quiet_limit=None):
+    """A flat part or a block of stock with extrude-cuts (machstep.py) in a worker process: (ok, summary or reason);
+    the worker's facts are in LAST_FACTS."""
+    quiet_limit = QUIET_LIMIT if quiet_limit is None else quiet_limit
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    boot = ("import sys; sys.path.insert(0, %r); sys.path.insert(0, %r); from unslice import machstep; "
+            "sys.exit(machstep.main(sys.argv[1]))" % (toolbox_root(), here))
+    return _run_process(lambda spec_path: [sys.executable, "-E", "-s", "-u", "-c", boot, spec_path], spec,
+                        spec["out"], log, progress, quiet_limit)
+
+
 def _run_worker(stl, out, params, log, progress, quiet_limit):
     spec = {"plugin": "mesh2step", "src": stl, "out": out, "params": params}
     return _run_process(lambda spec_path: [sys.executable, "-E", "-s", "-u", "-m", "tostep.core.worker", spec_path],

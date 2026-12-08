@@ -10,6 +10,8 @@ keeps its own licence. Unslice copies no third-party code; it uses these librari
 |---|---|---|
 | [Twoo STEP CAD Toolbox](https://github.com/The-Dorkknight) | the host app; its mesh → STEP fitter and sketch fitter (`mesh2step`) | PolyForm Noncommercial 1.0.0 (same author) |
 | [NumPy](https://numpy.org) | arrays | BSD-3-Clause |
+| [Pyodide](https://pyodide.org) 0.26.4 | the browser page only: Python in the browser, loaded from cdn.jsdelivr.net, not shipped here | MPL-2.0 |
+| [SciPy](https://scipy.org) | body list (separate footprints) | BSD-3-Clause |
 | [OpenCV](https://opencv.org) (`opencv-python-headless`) | drawing layers, tracing outlines | Apache-2.0 |
 | [shapely](https://github.com/shapely/shapely) | exact layer outlines | BSD-3-Clause |
 | [trimesh](https://github.com/mikedh/trimesh) | mesh checks, STL writing | MIT |

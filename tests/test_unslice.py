@@ -25,6 +25,8 @@ import time
 import unittest
 import zipfile
 
+import numpy as np
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(REPO, "plugins"))
@@ -649,6 +651,32 @@ class Repository(unittest.TestCase):
         import json
         pj = json.loads(read(os.path.join(REPO, "plugins", "unslice", "plugin.json")))
         self.assertEqual(pj["version"], __version__)
+        # 0.3.2: one plug-in; the helper plug-ins of 0.2.9-0.3.1 are gone
+        for gone in ("unslice_stl", "unslice_laser", "unslice_cnc", "unslice_bodies"):
+            self.assertFalse(os.path.exists(os.path.join(REPO, "plugins", gone)), gone)
+
+    @NEEDS_TOOLBOX
+    def test_stl_only_skips_the_step(self):
+        env = dict(os.environ, TOSTEP_PLUGIN_PATH=os.path.join(REPO, "plugins"))
+        r = subprocess.run([sys.executable, "-c", "from tostep.core import registry as r; reg = r.discover(fresh=True); "
+                            "print(sorted(reg.plugins)); print(reg.errors)"], capture_output=True, text=True,
+                           env=dict(env, PYTHONPATH=TOOLBOX), timeout=120)
+        self.assertIn("'unslice'", r.stdout, r.stderr)
+        self.assertIn("[]", r.stdout.splitlines()[-1])                 # no registry errors
+        for extra, name in ((["--stl-only"], "stl_flag"), ([], "stl_ext")):   # the flag, or an .stl output name
+            out = os.path.join(TMP, name + ".stl")
+            t = time.time()
+            r = subprocess.run([sys.executable, os.path.join(TOOLBOX, "run_tostep.py"), "unslice",
+                                gfile("box_hole", "cura"), out, *extra], capture_output=True, text=True, env=env,
+                               timeout=600)
+            self.assertEqual(r.returncode, 0, r.stdout[-2000:] + r.stderr[-2000:])
+            self.assertIn("STL only: no STEP will be made", r.stdout + r.stderr)
+            self.assertFalse(os.path.exists(os.path.join(TMP, name + ".step")))
+            import trimesh
+            m = trimesh.load(out)
+            self.assertTrue(m.is_watertight)
+            self.assertAlmostEqual(m.volume, 5497.4, delta=5497.4 * 0.02)
+            self.assertLess(time.time() - t, 120)
 
     def test_dropin_manifest_and_pack(self):
         import json, re, zipfile
@@ -679,6 +707,295 @@ class Repository(unittest.TestCase):
         r = subprocess.run([sys.executable, os.path.join(TOOLBOX, "run_tostep.py"), "plugins"], env=env,
                            capture_output=True, text=True, timeout=120)
         self.assertIn("unslice", r.stdout + r.stderr)
+
+
+def mfile(kind):
+    """A laser or CNC test file from tools/fake_machine.py (known answers in its *_true())."""
+    sys.path.insert(0, os.path.join(REPO, "tools"))
+    import fake_machine
+    path = os.path.join(TMP, "m_%s.%s" % (kind, "gcode" if kind == "laser" else "nc"))
+    if not os.path.exists(path):
+        getattr(fake_machine, kind)(path)
+    return path
+
+
+class Machines(unittest.TestCase):
+    """0.3.0: laser and CNC router G-code."""
+
+    def test_guess_tells_printer_laser_and_cnc_apart(self):
+        from unslice import machine
+        for path, kind in ((gfile("box_hole", "cura"), "print"), (gfile("tee", "bambu"), "print"),
+                           (mfile("laser"), "laser"), (mfile("cnc"), "cnc"), (mfile("vcarve"), "cnc")):
+            with open(path, encoding="utf-8") as fh:
+                g = machine.guess(fh)
+            self.assertEqual(g["kind"], kind, (path, g))
+        self.assertIn("switch the mode", machine.mismatch_warning({"kind": "print", "why": ["E"]}, "cnc"))
+        self.assertEqual(machine.mismatch_warning({"kind": "cnc", "why": []}, "cnc"), "")
+        self.assertEqual(machine.mismatch_warning({"kind": "unknown", "why": []}, "laser"), "")
+
+    def test_toolpath_arcs_inches_and_relative_moves(self):
+        from unslice import machine
+        tp = machine.parse(lines_of("G21 G90\nM3 S1000\nG0 X10 Y0\nG1 Z-1\nG2 X10 Y0 I-10 J0 F500\n"
+                                     "G91\nG1 X5\nG90\nG20\nG1 X1 Y1\n"), "cnc")
+        s = tp.seg
+        arc = s[2:-2]
+        r = np.hypot(arc[:, 3], arc[:, 4])
+        self.assertTrue(np.allclose(r, 10.0, atol=1e-6))                 # the circle round the origin, R10
+        self.assertLess(10.0 - np.hypot(*(arc[:, 3:5] + arc[:, 0:2]).T / 2).min(), 0.011)   # chords within 0.01 mm
+        self.assertTrue(np.allclose(s[-2, 3:5], (15.0, 0.0)))            # G91: 5 mm on from X10
+        self.assertTrue(np.allclose(s[-1, 3:5], (25.4, 25.4)))           # G20: inches
+        said = machine.tool_from_comments(machine.parse(lines_of("(T1 D=6.35 CR=0. - ball end mill)\nG1 X1\n"), "cnc"))
+        self.assertEqual((said["d"], said["shape"]), (6.35, "ball"))
+
+    def test_laser_part_kerf_holes_and_raster_engraving(self):
+        from unslice import laser, machine
+        sys.path.insert(0, os.path.join(REPO, "tools"))
+        import fake_machine
+        with open(mfile("laser"), encoding="utf-8") as fh:
+            tp = machine.parse(fh, "laser")
+        for kerf in (0.0, 0.15, 0.3):
+            cuts, lines, spacing = laser.classify(tp, kerf)
+            part, engr, _ = laser.geometry(cuts, lines, kerf, spacing)
+            t = fake_machine.laser_true(kerf)
+            self.assertEqual(len(cuts), 3)                               # two passes counted once each
+            self.assertAlmostEqual(spacing, 0.1, places=3)
+            self.assertAlmostEqual(part.area, t["part_area"], delta=0.5)   # kerf taken off both sides of every cut
+            self.assertEqual(sum(len(g.interiors) for g in getattr(part, "geoms", [part])), 2)
+            self.assertAlmostEqual(engr.area, (20 + kerf) * (8 + kerf), delta=4.0)   # rows closed into an area
+
+    @NEEDS_TOOLBOX
+    def test_laser_end_to_end_dxf_svg_step(self):
+        env = dict(os.environ, TOSTEP_PLUGIN_PATH=os.path.join(REPO, "plugins"))
+        out = os.path.join(TMP, "laser_out.step")
+        r = subprocess.run([sys.executable, os.path.join(TOOLBOX, "run_tostep.py"), "unslice", mfile("laser"), out, "--mode", "laser",
+                            "--kerf", "0.15", "--thickness", "3", "--engrave-depth", "0.2"],
+                           capture_output=True, text=True, env=env, timeout=600)
+        self.assertEqual(r.returncode, 0, r.stdout[-2000:] + r.stderr[-2000:])
+        base = out[:-5]
+        for ext in (".dxf", ".svg", ".stl"):
+            self.assertTrue(os.path.getsize(base + ext) > 100, ext)
+        dxf = read(base + ".dxf")
+        for layer in ("PART", "ENGRAVE", "CUT_PATH"):
+            self.assertIn(layer, dxf)
+        import trimesh
+        m = trimesh.load(base + ".stl")
+        sys.path.insert(0, os.path.join(REPO, "tools"))
+        import fake_machine
+        want = fake_machine.laser_true(0.15)["part_area"] * 3 - (20.15 * 8.15 + 2.0) * 0.2
+        self.assertTrue(m.is_watertight)
+        self.assertAlmostEqual(m.volume, want, delta=want * 0.002)
+        self.assertTrue(np.allclose(m.extents, (59.85, 39.85, 3.0), atol=0.01))
+
+    @NEEDS_TOOLBOX
+    def test_cnc_exact_route_keeps_the_part_and_drops_the_frame(self):
+        env = dict(os.environ, TOSTEP_PLUGIN_PATH=os.path.join(REPO, "plugins"))
+        out = os.path.join(TMP, "cnc_out.step")
+        r = subprocess.run([sys.executable, os.path.join(TOOLBOX, "run_tostep.py"), "unslice", mfile("cnc"), out, "--mode", "cnc"],
+                           capture_output=True, text=True, env=env, timeout=600)
+        log = r.stdout + r.stderr
+        self.assertEqual(r.returncode, 0, log[-3000:])
+        self.assertIn("from the file's comments", log)                   # T1 D=6. read from the Fusion-style comment
+        self.assertIn("2.5D job", log)
+        self.assertIn("(the frame) dropped", log)
+        import trimesh
+        sys.path.insert(0, os.path.join(REPO, "tools"))
+        import fake_machine
+        t = fake_machine.cnc_true()
+        m = trimesh.load(out[:-5] + ".stl")
+        self.assertTrue(m.is_watertight)
+        self.assertTrue(np.allclose(m.extents, t["size"], atol=0.01))
+        self.assertAlmostEqual(m.volume, t["volume"], delta=t["volume"] * 0.001)
+        from tostep.plugins.mesh2step import classic as core
+        from OCP.BRepAdaptor import BRepAdaptor_Surface
+        back = core.read_step(out)
+        kinds = [BRepAdaptor_Surface(core._cast("Face", f)).GetType().name for f in core._explore(back, core.TopAbs_FACE)]
+        self.assertTrue(any("Cylinder" in k for k in kinds), kinds)    # the round pocket and the hole are true arcs
+
+    @NEEDS_TOOLBOX
+    def test_cnc_height_map_route_for_a_v_bit(self):
+        env = dict(os.environ, TOSTEP_PLUGIN_PATH=os.path.join(REPO, "plugins"))
+        out = os.path.join(TMP, "v_out.step")
+        r = subprocess.run([sys.executable, os.path.join(TOOLBOX, "run_tostep.py"), "unslice", mfile("vcarve"), out, "--mode", "cnc",
+                            "--stock-thickness", "5", "--keep", "all"], capture_output=True, text=True, env=env,
+                           timeout=600)
+        log = r.stdout + r.stderr
+        self.assertEqual(r.returncode, 0, log[-3000:])
+        self.assertIn("Height map route (vbit", log)
+        import trimesh
+        sys.path.insert(0, os.path.join(REPO, "tools"))
+        import fake_machine
+        m = trimesh.load(out[:-5] + ".stl")
+        self.assertTrue(m.is_watertight)
+        removed = m.extents[0] * m.extents[1] * 5 - m.volume
+        self.assertAlmostEqual(removed, fake_machine.vcarve_true()["removed"], delta=1.5)
+        from tostep.plugins.mesh2step import classic as core
+        sv = core._volume(core.read_step(out))
+        self.assertGreaterEqual(sv, m.volume - 0.5)                      # terraces never cut deeper than the tool
+        self.assertLess(sv - m.volume, 5.0)
+
+    def test_tool_shapes(self):
+        from unslice import cnc
+        r = np.array([0.0, 1.0, 3.0, 3.5])
+        self.assertTrue(np.allclose(cnc.tool_profile("flat", 3.0, 90, r)[:3], 0.0))
+        self.assertTrue(np.isinf(cnc.tool_profile("flat", 3.0, 90, r)[3]))
+        self.assertAlmostEqual(cnc.tool_profile("ball", 3.0, 90, r)[2], 3.0)
+        self.assertAlmostEqual(cnc.tool_profile("vbit", 3.0, 90, r)[1], 1.0)
+        self.assertAlmostEqual(cnc.tool_profile("vbit", 3.0, 60, r)[1], 1 / math.tan(math.radians(30)))
+
+    def test_height_mesh_is_closed_and_the_right_way_out(self):
+        from unslice import cnc, meshio
+        H = np.zeros((20, 30), np.float32)
+        H[5:10, 5:20] = -2.0
+        v, f = cnc.height_mesh(H, 0.0, 0.0, 0.5, -5.0)
+        self.assertTrue(meshio.closed_check(v, f))
+        vol = meshio.signed_volume(v, f)
+        self.assertGreater(vol, 0)
+        self.assertAlmostEqual(vol, 14.5 * 9.5 * 5 - 2.0 * (5 * 15 * 0.25), delta=10.0)
+
+
+class PrinterFixes(unittest.TestCase):
+    """0.3.0, from a real Bambu Studio plate (a jewellery set) that took over an hour."""
+
+    def test_bambu_object_labels_are_read(self):
+        sys.path.insert(0, os.path.join(REPO, "tools"))
+        import fake_slicer
+        path = os.path.join(TMP, "charms.gcode")
+        fake_slicer.write("charms", "bambu", path, bambu_objects=True)
+        from unslice import gcode as G
+        with open(path, encoding="utf-8") as fh:
+            p = G.parse(fh)
+        self.assertEqual(len(p.objects), 6, p.objects)
+        self.assertTrue(all(o.startswith("label ") for o in p.objects))
+
+    def test_thinning_says_why_and_tries_a_bigger_target(self):
+        from unslice import rebuild
+        import trimesh
+        a = trimesh.creation.icosphere(subdivisions=5, radius=10.0)
+        b = trimesh.creation.icosphere(subdivisions=5, radius=4.0)
+        b.apply_translation((30, 0, 0))
+        v = np.vstack([a.vertices, b.vertices])
+        f = np.vstack([a.faces, b.faces + len(a.vertices)])
+        logs = []
+        tv, tf = rebuild._thin(v, f, 2000, True, logs.append)
+        from unslice import meshio
+        self.assertTrue(meshio.closed_check(tv, tf))
+        self.assertLess(len(tf), len(f))
+        self.assertTrue(any("Thinned to" in s for s in logs), logs)
+
+
+class PlateBodies(unittest.TestCase):
+    """0.3.1: choose bodies before rebuilding (the toolbox's 0.12.4 recipe, for sliced plates)."""
+
+    def _layers(self, labels):
+        sys.path.insert(0, os.path.join(REPO, "tools"))
+        import fake_slicer
+        path = os.path.join(TMP, "plate_%s.gcode" % labels)
+        if not os.path.exists(path):
+            fake_slicer.write("charms", "bambu", path, bambu_objects=labels)
+        from unslice import rebuild
+        return rebuild.read_layers(path, {"plate": 0})[1], path
+
+    def test_labels_and_footprints_find_the_same_bodies_in_the_same_order(self):
+        from unslice import plate
+        a, how_a = plate.find(self._layers(True)[0])
+        b, how_b = plate.find(self._layers(False)[0])
+        self.assertEqual((how_a, how_b), ("objects", "footprints"))
+        self.assertEqual(len(a), 6)
+        self.assertEqual(len(b), 6)
+        for x, y in zip(a, b):                                       # numbered by box corner: same body, same number
+            self.assertTrue(np.allclose(x.lo, y.lo, atol=0.01) and np.allclose(x.hi, y.hi, atol=0.01))
+        self.assertTrue(all(x.lo[0] <= y.lo[0] + 1e-6 for x, y in zip(a, a[1:])))   # left to right
+        info = plate.describe(self._layers(True)[0])
+        self.assertEqual(info["count"], 6)
+        self.assertTrue(all(r["tris"] and r["plastic"] > 0 for r in info["bodies"]))
+
+    def test_leaving_out_and_the_refusals(self):
+        from unslice import plate
+        layers, _ = self._layers(True)
+        before = sum(len(L.paths) for L in layers)
+        bodies, _how = plate.find(layers)
+        gone = len(bodies[1].paths) + len(bodies[3].paths)
+        logs = []
+        kept = plate.apply(layers, "2, 4", 6, logs.append)
+        self.assertEqual(sum(len(L.paths) for L in kept), before - gone)
+        self.assertIn("Left out 2 of 6 bodies", logs[0])
+        for bad, expect, words in (("1,2,3,4,5,6", 6, "nothing to rebuild"), ("7", 6, "does not exist"),
+                                   ("2", 5, "out of date"), ("x", 6, "not a body number")):
+            layers, _ = self._layers(True)
+            with self.assertRaises(ValueError) as cm:
+                plate.apply(layers, bad, expect)
+            self.assertIn(words, str(cm.exception))
+        layers, _ = self._layers(True)
+        self.assertIs(plate.apply(layers, "", 6), layers)            # nothing unticked: nothing changes
+
+    @NEEDS_TOOLBOX
+    def test_command_line_lists_then_leaves_out(self):
+        _layers, path = self._layers(True)
+        env = dict(os.environ, TOSTEP_PLUGIN_PATH=os.path.join(REPO, "plugins"))
+        run = lambda *a: subprocess.run([sys.executable, os.path.join(TOOLBOX, "run_tostep.py"), *a],
+                                        capture_output=True, text=True, env=env, timeout=600)
+        js = os.path.join(TMP, "plate_list.json")
+        r = run("unslice", path, js, "--bodies")
+        self.assertEqual(r.returncode, 0, r.stdout[-2000:] + r.stderr[-2000:])
+        self.assertIn("6 bodies (the slicer's objects)", r.stdout)
+        import json
+        with open(js, encoding="utf-8") as fh:
+            self.assertEqual(json.load(fh)["count"], 6)
+        out = os.path.join(TMP, "plate_kept.stl")
+        r = run("unslice", path, out, "--leave-out", "2", "--leave-out", "6")
+        self.assertEqual(r.returncode, 0, r.stdout[-2000:] + r.stderr[-2000:])
+        self.assertIn("Left out 2 of 6 bodies", r.stdout)
+        import trimesh
+        self.assertEqual(len(trimesh.load(out).split(only_watertight=False)), 4)
+
+
+class OnePlugin(unittest.TestCase):
+    """0.3.2: every mode is the one Unslice plug-in, and the web hook puts every file in the project folder."""
+
+    def test_names_for_every_mode(self):
+        import unslice
+        cases = [({}, "part_unsliced.step"), ({"stl_only": True}, "part_unsliced.stl"),
+                 ({"machine": "cnc"}, "part_cnc.step"), ({"machine": "laser"}, "part_laser.step"),
+                 ({"task": "list_bodies"}, "part_bodies.json"), ({"machine": "cnc", "stl_only": True}, "part_cnc.step")]
+        for params, want in cases:
+            self.assertEqual(unslice.out_name("part", unslice.task_of(params)), want, params)
+        self.assertEqual(unslice.task_of({}, "x.stl"), "stl")
+
+    def test_web_hook_sends_extras_to_the_project_folder(self):
+        from unslice import web
+
+        class Ctx:
+            stem, dest_dir = "plate.gcode", os.path.join(TMP, "Files", "plate")
+        for params, name, stl in (({}, "plate_unsliced.step", True), ({"machine": "laser"}, "plate_laser.step", False),
+                                  ({"machine": "cnc"}, "plate_cnc.step", False),
+                                  ({"stl_only": True}, "plate_unsliced.stl", False),
+                                  ({"task": "list_bodies"}, "plate_bodies.json", False)):
+            c = Ctx()
+            p = web.prepare_job(None, c, params)
+            self.assertEqual(c.stem, name)
+            self.assertEqual(p["extras_base"], os.path.join(Ctx.dest_dir, os.path.splitext(name)[0]))
+            self.assertEqual("stl_out" in p, stl)
+
+    @NEEDS_TOOLBOX
+    def test_laser_extras_land_beside_the_result_not_in_the_work_folder(self):
+        """The toolbox copies only the job's main file out of its work folder (the 0.3.0-0.3.1 bug)."""
+        from tostep.core.job import Job
+        import unslice
+        work, dest = os.path.join(TMP, "work"), os.path.join(TMP, "Files", "cut")
+        os.makedirs(work, exist_ok=True)
+        os.makedirs(dest, exist_ok=True)
+
+        class Ctx:
+            stem, dest_dir = "cut", dest
+        p = unslice.web.prepare_job(None, Ctx(), {"machine": "laser", "kerf": 0.15, "thickness": 3.0,
+                                                   "engrave_depth": 0.2, "cuts": "auto"})
+        job = Job(plugin="unslice", kind="unslice", src=mfile("laser"), out=os.path.join(work, "abc123.step"),
+                  params=p, scale=1.0, log=lambda s: None, progress=lambda f: None)
+        unslice.run(job)
+        self.assertTrue(os.path.getsize(os.path.join(work, "abc123.step")) > 1000)     # the result, for the toolbox
+        for ext in (".dxf", ".svg", ".stl"):
+            self.assertTrue(os.path.exists(os.path.join(dest, "cut_laser" + ext)), ext)
+            self.assertFalse(os.path.exists(os.path.join(work, "abc123" + ext)), ext)
 
 
 def tearDownModule():

@@ -34,7 +34,7 @@ def _quiet(_s):
     pass
 
 
-def build(prep, base, shift, log, progress=lambda f: None, support=False):
+def build(prep, base, shift, log, progress=lambda f: None, support=False, step=True):
     """Make the other bodies beside `base` (the part's path without its extension).
     Returns [(name, what, stl path, step path or "")]. Files are only written for bodies that exist."""
     if not prep.parsed.types_present:
@@ -52,7 +52,8 @@ def build(prep, base, shift, log, progress=lambda f: None, support=False):
                 "body" % (what, mm, len(layers)))
             continue
         try:
-            got = _body(prep, name, what, layers, base, shift, log, lambda f, n=n: progress((n + f) / len(GROUPS)))
+            got = _body(prep, name, what, layers, base, shift, log, lambda f, n=n: progress((n + f) / len(GROUPS)),
+                        step=step)
         except (ValueError, RuntimeError, MemoryError) as e:
             log("The %s body could not be made (%s); it is left out" % (name, e))
             continue
@@ -61,9 +62,9 @@ def build(prep, base, shift, log, progress=lambda f: None, support=False):
     return out
 
 
-def _body(prep, name, what, layers, base, shift, log, progress):
+def _body(prep, name, what, layers, base, shift, log, progress, step=True):
     stl = "%s_%s.stl" % (base, name)
-    step = "%s_%s.step" % (base, name)
+    step_path = "%s_%s.step" % (base, name)
     opts = dict(prep.opts)
     opts.update(fill_holes=0.0, keep_islands=True, shift=list(shift), faces=int(prep.opts.get("faces") or 100000))
     res = FINE if name == "adhesion" else float(prep.opts.get("resolution") or 0)
@@ -71,15 +72,15 @@ def _body(prep, name, what, layers, base, shift, log, progress):
     max_tris = int(max(300_000, min(3_000_000, budget / rebuild.BYTES_PER_TRI)))
     grid = raster.choose_grid(layers, res, max_tris=max_tris, log=_quiet)
     log("Building the %s body (%s): %d layers" % (name, what, len(layers)))
-    if name == "adhesion":
+    if name == "adhesion" and step:
         plan = slabs.plan(layers, tol=0.1, max_slabs=30, log=_quiet, grid=grid, fill_holes=0.0, keep_islands=True)
         if plan:
             for straight in (False, True):          # lines and arcs first; plain straight segments if that is off
-                ok, msg = stepper.convert_layers(slabs.to_json(plan, shift), None, step, tol=0.02, max_dev=0.3,
+                ok, msg = stepper.convert_layers(slabs.to_json(plan, shift), None, step_path, tol=0.02, max_dev=0.3,
                                                  log=log, progress=progress, stl_out=stl, straight=straight)
                 if ok and stepper.LAST_FACTS.get("stl_ok"):
                     log("The %s body: %s (STEP and STL)" % (name, msg))
-                    return (name, what, stl, step)
+                    return (name, what, stl, step_path)
             log("The %s body did not make a clean STEP (%s); using the mesh route for it" % (
                 name, msg if not ok else "its tessellation was not closed"))
     sub = rebuild.Prep(t0=time.time(), rep=rebuild.Report(), parsed=prep.parsed, layers=layers, method="everything",

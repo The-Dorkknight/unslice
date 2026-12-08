@@ -161,7 +161,8 @@ def detect(layers, geoms, log=lambda s: None):
             found.append(t)
     for k, t in enumerate(found):
         t["index"] = k + 1
-        log("Thread %d: %s" % (k + 1, describe(t)))
+        log("Thread %d: %s (axis position on the printer bed; the _threads.txt file gives it as in the STEP/STL)"
+            % (k + 1, describe(t)))
     return found
 
 

@@ -216,6 +216,12 @@ def parse(lines, filament_d=1.75, log=lambda s: None, heartbeat=lambda n: None, 
                         obj = ""
                     elif obj not in objects:
                         objects.append(obj)
+                elif cl.startswith("start printing object"):        # Bambu Studio: "..., unique label id: 15"
+                    end()
+                    m_id = re.search(r"label id\s*:\s*(\d+)", cl)
+                    obj = ("label %s" % m_id.group(1)) if m_id else c.split(",", 1)[-1].strip()
+                    if obj and obj not in objects:
+                        objects.append(obj)
                 elif cl.startswith("printing object"):              # Prusa / Orca / Bambu
                     end()
                     obj = c[15:].strip().strip(":").strip()

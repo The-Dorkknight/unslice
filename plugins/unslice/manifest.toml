@@ -4,7 +4,7 @@
 contract = 1
 id = "unslice"
 name = "Unslice"
-version = "0.2.8-wip"
+version = "0.3.4-wip"
 status = "experimental"
 summary = "Rebuilds the part from a sliced file (G-code, Bambu/Orca 3MF, Cura UFP, Prusa bgcode) as a closed STL and a STEP solid. EXPERIMENTAL: tested on generated G-code only."
 kind = "unslice"
@@ -12,9 +12,9 @@ entry = "unslice:run"
 requires = ["mesh2step"]
 
 [io]
-inputs = [".gcode", ".gco", ".g", ".gc", ".3mf", ".ufp", ".bgcode"]
-output = "{stem}_unsliced.step"
-reject = "Unslice reads sliced files: .gcode, .gcode.3mf, .ufp or .bgcode"
+inputs = [".gcode", ".gco", ".g", ".gc", ".3mf", ".ufp", ".bgcode", ".nc", ".ngc", ".tap", ".cnc", ".txt"]
+output = "{stem}"                  # 0.3.2: the whole name comes from the mode (web.py, __init__.OUTPUTS)
+reject = "Unslice reads G-code: .gcode, .gcode.3mf, .ufp, .bgcode, or .nc / .ngc / .tap / .cnc for routers and lasers"
 mesh_preview = false
 preview = true
 chain = true
@@ -173,3 +173,114 @@ choices = ["separate", "together"]
 default = "separate"
 help = "Objects the slicer named are rebuilt one by one (right for one-at-a-time printing), or all together."
 advanced = true
+
+[[params]]
+name = "skip_bodies"
+type = "str"
+default = ""
+help = "Body numbers to leave out before rebuilding, e.g. 2,5 (numbers as the Bodies card or `unslice-bodies` lists them)."
+advanced = true
+
+[[params]]
+name = "skip_bodies_of"
+type = "int"
+default = 0
+min = 0
+help = "How many bodies there were when they were listed (the page sends it, so a list made for another file or other options is refused)."
+advanced = true
+
+[[params]]
+name = "machine"
+type = "choice"
+choices = ["print", "cnc", "laser"]
+default = "print"
+help = "What the G-code was made for: a 3D printer (rebuild from the layers), a CNC router (the swept cutter taken out of the stock) or a laser (cuts and engraving). The tab's big switch sets it."
+
+[[params]]
+name = "stl_only"
+type = "bool"
+default = false
+help = "3D printer: make the STL and skip the STEP (fast on organic parts). An output name ending .stl does the same."
+
+[[params]]
+name = "task"
+type = "choice"
+choices = ["rebuild", "list_bodies"]
+default = "rebuild"
+help = "list_bodies: only list the separate bodies of the plate as JSON (the Bodies card), nothing rebuilt."
+advanced = true
+
+[[params]]
+name = "kerf"
+type = "float"
+default = 0.15
+min = 0.0
+help = "mm: width of the cut the beam makes. Each cut takes half of it from each side: the part comes back this much smaller all round than the path, the holes bigger."
+
+[[params]]
+name = "thickness"
+type = "float"
+default = 3.0
+min = 0.01
+help = "mm: thickness of the sheet, for the STEP (the G-code does not say it)."
+
+[[params]]
+name = "engrave_depth"
+type = "float"
+default = 0.2
+min = 0.0
+help = "mm: how deep engraving is cut into the top of the STEP (0 = drawing only)."
+
+[[params]]
+name = "cuts"
+type = "choice"
+choices = ["auto", "all", "none"]
+default = "auto"
+help = "Which closed paths are cuts. auto: those burned with at least half the energy (power, passes, slowness) of the strongest; all: every closed path; none: engraving only, on a sheet the size of the engraving plus 2 mm."
+
+[[params]]
+name = "tool_d"
+type = "float"
+default = 0.0
+min = 0.0
+help = "mm: cutter diameter (0 = from the file's comments if it names the tool, else 3.175 mm with a warning). The G-code only records where the tip went, not how big the cutter was."
+
+[[params]]
+name = "tool"
+type = "choice"
+choices = ["auto", "flat", "ball", "vbit"]
+default = "auto"
+help = "Cutter shape: flat end mill, ball nose or V-bit (auto: from the comments, else flat)."
+
+[[params]]
+name = "v_angle"
+type = "float"
+default = 90.0
+min = 10.0
+help = "degrees: the included angle of a V-bit."
+
+[[params]]
+name = "stock_top"
+type = "str"
+default = "auto"
+help = "Z of the top of the stock (auto: Z0 if the cuts go below it, as most CAM set-ups do)."
+
+[[params]]
+name = "stock_thickness"
+type = "str"
+default = "auto"
+help = "mm (auto: as deep as the deepest cut, so the deepest cuts go through)."
+
+[[params]]
+name = "stock_margin"
+type = "float"
+default = 2.0
+min = 0.0
+help = "mm of stock left round the outside of the cuts."
+
+[[params]]
+name = "keep"
+type = "choice"
+choices = ["part", "all"]
+default = "part"
+help = "part: pieces cut free of the stock are kept and the frame round them dropped; all: keep the whole block."

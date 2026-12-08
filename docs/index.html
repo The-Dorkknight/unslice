@@ -25,11 +25,12 @@ th{background:var(--card)}code{background:var(--card);padding:1px 5px;border-rad
 footer{margin-top:48px;color:var(--muted);font-size:13px;border-top:1px solid var(--line);padding-top:12px}
 a{color:var(--ink)}
 </style></head><body>
-<div class="wip">WORK IN PROGRESS: MANY FEATURES MAY BE BROKEN · 0.2.8-wip · tested on generated G-code only</div>
+<div class="wip">WORK IN PROGRESS: MANY FEATURES MAY BE BROKEN · 0.3.4-wip · tested on generated G-code only</div>
 <main>
 <div class="hero"><img class="icon" src="images/icon-512.png" alt="">
 <div><h1>Unslice</h1><p class="lead">Sliced file in, the part back out: a closed STL and a STEP solid.<br>A plug-in for Twoo STEP CAD Toolbox.</p>
-<a class="btn" id="dl" href="https://github.com/The-Dorkknight/unslice/releases">Download</a>
+<a class="btn" href="app/">Try it in your browser</a>
+<a class="btn alt" id="dl" href="https://github.com/The-Dorkknight/unslice/releases">Download</a>
 <a class="btn alt" id="repo" href="https://github.com/The-Dorkknight/unslice">Source</a>
 <a class="btn alt" href="Unslice-manual.pdf">Manual (PDF)</a></div></div>
 <img class="shot" src="images/tab-done.webp" alt="The G-code → STEP tab after rebuilding a block with a hole: 6 flat faces and 1 cylinder">
@@ -39,6 +40,7 @@ a{color:var(--ink)}
 <div class="card"><h3>Reads what slicers write</h3>G-code from Cura, PrusaSlicer, OrcaSlicer, Bambu Studio and Simplify3D; Bambu/Orca <code>.gcode.3mf</code>, Cura <code>.ufp</code>, Prusa <code>.bgcode</code>.</div>
 <div class="card"><h3>Leaves the scaffolding out</h3>Support, skirt, brim, prime tower and purge lines are recognised by the slicer's own labels and left out.</div>
 <div class="card"><h3>A closed STL</h3>Cut from the exact STEP when the part is built of flat steps and smooth slopes (exact sizes, a few hundred triangles); otherwise every layer's outer wall stacked into a watertight mesh. The slicer's size compensation is taken back out where the file records it.</div>
+<div class="card"><h3>CNC router and laser too</h3>New in 0.3.0: a big switch for router and laser G-code. The router's cutter is swept along its path and taken out of the stock (exact STEP for pocketing and profiles); laser cuts give the part less the kerf, with engraving, as DXF, SVG and STEP.</div>
 <div class="card"><h3>A real STEP</h3>Runs of identical layers become extruded slabs with true arcs and cylinders; smooth slopes become one loft. A block with a hole: 7 faces.</div>
 </div>
 <img class="shot" src="images/how-it-works.webp" alt="How it works: one layer by label, the covered cells, the closed STL, the slabs">

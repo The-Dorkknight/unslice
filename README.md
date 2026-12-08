@@ -1,11 +1,19 @@
-**WORK IN PROGRESS: MANY FEATURES MAY BE BROKEN** (version 0.2.8-wip, experimental)
+**WORK IN PROGRESS: MANY FEATURES MAY BE BROKEN** (version 0.3.4-wip, experimental)
 
 # Unslice
 
 **Turns a sliced file back into the part:** G-code, Bambu Studio / OrcaSlicer `.gcode.3mf`, Cura `.ufp` and
-PrusaSlicer `.bgcode` in; a closed **STL** and a **STEP** solid out. It is a plug-in for
-**Twoo STEP CAD Toolbox**, where it adds a **G-code → STEP** tab. It is kept in its own repository and does not
-change the toolbox.
+PrusaSlicer `.bgcode` in; a closed **STL** and a **STEP** solid out. CNC router and laser G-code too. It is a plug-in
+for **Twoo STEP CAD Toolbox**, where it adds a **G-code → STEP** tab, and since 0.3.3 it also runs on its own.
+
+| Three ways to run it | What you get |
+|---|---|
+| 🌐 **[In your browser](https://the-dorkknight.github.io/unslice/app/)**: nothing to install, your file stays on your computer | STL, laser DXF/SVG, CNC STL, body lists. **No STEP.** |
+| 🖥️ **On its own**: double-click `Unslice-App-Linux.sh`, `Unslice-App-Windows.bat` or `Unslice-App-Mac.command` | All of it; the **STEP** once the Twoo STEP CAD Toolbox folder sits beside this one |
+| 🧰 **Inside Twoo STEP CAD Toolbox**: `Unslice-Linux.sh` / `-Windows.bat` / `-Mac.command`, or the drop-in zip | All of it, on the toolbox's G-code → STEP tab |
+
+The same tab runs in all three: the plug-in's own page (`plugins/unslice/ui`) with a small host for the app and the
+browser (`app/`).
 
 *Source-available · Non-commercial* — licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE.md).
 Provided **as is, with no warranty and no liability**. Check rebuilt parts before relying on them.
@@ -48,6 +56,10 @@ tried and dropped are in [docs/RESEARCH.md](docs/RESEARCH.md).
 | PrusaSlicer `.bgcode` (deflate, heatshrink, MeatPack) | built from the specification; **never read a real PrusaSlicer file** |
 | One body per named object (Cura `;MESH:`, `; printing object`, Klipper `EXCLUDE_OBJECT`) | built, lightly tested |
 | Closed STL, thinned without opening it | built and tested |
+| **STL only (fast)**: no STEP at all, for organic parts (figures, sculpts) | built, tested on a generated organic blob (17 s) |
+| **Choose bodies before rebuilding** (a plate's objects, or separate footprints) | **new in 0.3.1**, tested on generated plates |
+| **CNC router mode**: the cutter swept along the toolpath and taken out of the stock (STEP + STL) | **new in 0.3.0**, tested on generated files only |
+| **Laser mode**: cut-out part less the kerf, engraving as areas (DXF, SVG, STEP) | **new in 0.3.0**, tested on generated files only |
 | STEP by layers (slabs + lofts), STEP by surface fitting, faceted STEP | built and tested on the test parts |
 | Real slicer output, vase mode, one-at-a-time printing, multi-material | **not tested** |
 | Windows and Mac launchers | written, **not run** |
@@ -55,7 +67,7 @@ tried and dropped are in [docs/RESEARCH.md](docs/RESEARCH.md).
 
 ## Start (try it)
 
-You need **Twoo STEP CAD Toolbox** (0.11.4-wip or newer) unzipped somewhere. Unzip Unslice **next to it** (or
+You need **Twoo STEP CAD Toolbox** (0.11.4-wip or newer; 0.12.4-wip or newer for the little pictures on the Bodies card) unzipped somewhere. Unzip Unslice **next to it** (or
 anywhere; the launcher asks once where the toolbox is and remembers it in `toolbox-path.txt`).
 
 | System | Double-click |
@@ -76,7 +88,9 @@ Nothing is copied into the toolbox. To use Unslice without the launcher, point t
 plug-in folder (`unslice/`, with `manifest.toml` and a `plugin.json` in the drop-in format). Unzip it into any folder and
 point `TOSTEP_PLUGIN_PATH` at that folder. Honest note: the current toolbox reads `manifest.toml` only and has no
 drop-in installer, so `plugin.json` is there for a toolbox that gains one. Build it yourself with
-`python tools/pack_dropin.py`.
+`python tools/pack_dropin.py`. Since 0.3.2 it is the only zip: STL only, CNC, laser and the body list are all inside
+this one plug-in. **Updating from 0.2.9-0.3.1:** delete the old `unslice_stl`, `unslice_cnc`, `unslice_laser` and
+`unslice_bodies` folders from your plug-in folder, or the toolbox lists them twice.
 
 **Command line** (from the toolbox folder, with `TOSTEP_PLUGIN_PATH` set as above):
 
@@ -85,12 +99,102 @@ python run_tostep.py unslice part.gcode                      # part_unsliced.ste
 python run_tostep.py unslice part.gcode --support-body       # also part_unsliced_support.stl
 python run_tostep.py unslice plate.gcode.3mf --plate 2 --object bracket
 python run_tostep.py unslice part.gcode out.step --step surface --support
+python run_tostep.py unslice figure.gcode --stl-only         # STL only, no STEP: fast on organic parts
+python run_tostep.py unslice figure.gcode figure.stl         # the same: a .stl output name means STL only
+python run_tostep.py unslice part.nc --mode cnc --tool-d 6   # CNC router G-code: part_cnc.step + .stl
+python run_tostep.py unslice cut.gcode --mode laser --kerf 0.15  # laser: cut_laser.step, .dxf, .svg, .stl
+python run_tostep.py unslice plate.gcode --bodies          # list the plate's bodies (numbered), nothing rebuilt
 ```
+
+**STL only (fast).** A figure or sculpt is not built of flat steps and slopes, so a STEP of it has to go through the
+toolbox's surface fitter, which can take an hour on a slow computer. If all you want is the model to reprint or edit
+as a mesh, press **STL only (fast)** on the tab (or `--stl-only` on the command line): the closed STL is ready in seconds (a 60 mm
+organic test part: 17 s, against more than 8 minutes for the STEP attempt). Threads are still listed in
+`..._threads.txt`; skirt and brim still come out as `..._adhesion.stl`.
+
+## On its own: the app and the browser page (0.3.3-wip)
+
+![Unslice in the browser: the same tab, a file chosen, no STEP here](docs/images/app-browser.webp)
+
+**The app** (`Unslice-App-*`) starts a small web server on this computer only and opens the page. Files are saved in
+`Documents/Unslice/<part>/`, and **Open the folder** shows them. With the toolbox folder next to this one (and started
+once, so it has set itself up), Unslice borrows the toolbox's own Python and STEP engine, changing nothing in it.
+Without it, the first start installs about 100 MB of libraries into `app/runtime`, and everything except the STEP
+works: STL only, laser drawings, the carved CNC STL, body lists. Jobs run one at a time, each in a process of its own. Each start takes any free port (as the toolbox does), so
+starting it twice gives two pages; **Quit** on the page, or closing its window, stops it.
+
+**The browser page** ([the-dorkknight.github.io/unslice/app](https://the-dorkknight.github.io/unslice/app/)) runs
+the same Python in your browser tab with Pyodide. The first visit downloads about 40 MB, then it is cached. Your file
+is never uploaded. There is no STEP here (no OpenCASCADE in the browser), and big plates are slower than in the app:
+keep the tab open while it works. **Not tested in a real browser with Pyodide yet:** the page and its Python were each
+tested on their own (the Python under ordinary Python, the page with a stand-in worker).
+
+## Choose bodies before rebuilding (0.3.1-wip)
+
+A plate of several parts (a jewellery set, a box and its lid) can be rebuilt with some of them left out, before any
+rebuilding starts, the same way the Twoo STEP CAD Toolbox does it for meshes and CAD files. Press **List the
+bodies…** on the Bodies card: Unslice reads the moves (about a second; nothing is rebuilt) and shows every body with a
+little picture, its size and about how much plastic it holds. Untick what you don't want, then Unslice or STL only.
+
+![The Bodies card: six bodies of a plate, two unticked](docs/images/bodies-card.webp)
+
+A body is an object the slicer named, or, when the slicer named none, a separate footprint on the bed (parts that touch
+are one body). If you change support, brim, the object name or the plate after listing, list again: the numbers can
+change. Command line: `tostep unslice plate.gcode --bodies` lists them, `tostep unslice plate.gcode --leave-out 2
+--leave-out 5` leaves bodies 2 and 5 out.
+
+## CNC router and laser modes (0.3.0-wip)
+
+The tab opens with a big switch: **3D printer**, **CNC router** or **Laser**. The same G-code means very different
+things to each machine (a printer's Z is a layer, a router's Z is how deep it cut, a laser's S is beam power), so the
+switch says plainly what changes when you flip it. When you drop a file, Unslice takes a quick look at it, and if it
+looks made for another machine you get a note with a **Switch to ...** button. The log says the same.
+
+![The mode switch on CNC router, with its warning and settings](docs/images/tab-cnc.webp)
+
+![Laser and CNC test files rebuilt](docs/images/machines.webp)
+
+**Laser.** Closed paths burned hard are cuts. The part is what's inside them (a cut inside a cut is a hole), less half
+the **beam width (kerf)** on each side, because the beam takes that with it. Open lines and weak paths are engraving;
+rows of raster engraving are closed up into filled areas. You get `name_laser.dxf` and `.svg` (layers PART, ENGRAVE,
+CUT_PATH, SCORE) and a STEP of the sheet part at the **thickness** you give, with the engraving cut in
+**engraving depth** deep. The G-code doesn't record the thickness or the kerf, so those are settings.
+
+**CNC router.** The G-code says where the tip of the tool went, not how big the tool was, so the **tool diameter and
+shape** (flat end mill, ball nose, V-bit and its angle) are settings. If the file's comments name the tool (Fusion,
+Carbide Create and others often do), that is used, and the log says which it used either way.
+- A flat end mill cutting at fixed depths (pockets, profiles, holes): each depth's swept area is an extrude-cut, so the
+  STEP is exact, with true arcs and cylinders. Pieces cut free of the stock are kept and the frame dropped.
+- A ball nose, V-bit or 3D moves: the stock is carved as a height map. The STL is that surface; the STEP is terraced
+  from it and never cuts deeper than the tool did.
+- Stock top is Z0 when the cuts go below it (the usual CAM set-up). Stock thickness is the deepest cut unless you set
+  it. A 2 mm margin is added round the outside.
+
+| Laser option | What it does |
+|---|---|
+| Beam width (kerf) | 0.15 mm. Each cut takes half from each side. |
+| Sheet thickness | 3 mm, for the STEP. |
+| Engraving depth | 0.2 mm into the top of the STEP (0 = drawing only). |
+| Cuts | *auto*: closed paths burned with at least half the energy of the strongest. *every closed path*. *none*: engraving only, on a sheet the size of the engraving plus 2 mm. |
+
+| CNC option | What it does |
+|---|---|
+| Tool diameter | 0 = from the file's comments, else 3.175 mm with a warning. |
+| Tool shape | auto (from the comments, else flat), flat end mill, ball nose, V-bit. |
+| V-bit angle | 90°. |
+| Stock top / thickness | auto, or a number. |
+| Stock margin | 2 mm. |
+| Keep | *the part* (drop the frame round pieces cut free) or *the whole block*. |
+
+Command line: `python run_tostep.py unslice cut.gcode --mode laser --kerf 0.15 --thickness 3` and
+`python run_tostep.py unslice part.nc --mode cnc --tool-d 6 --tool flat`. Not read yet: drilling cycles (G81-G83), tabs as
+such (they come out as whatever the toolpath left), 4th-axis moves.
 
 ## Options
 
 | Option | What it does |
 |---|---|
+| **STL only (fast)** (button) | Make the STL and skip the STEP. Use it for organic parts. |
 | **STEP from** | *auto* (default): layers if the part is built of flat steps and smooth slopes, otherwise surface. *layers*: slabs and lofts. *surface*: the toolbox's fitter on the rebuilt mesh. *faceted*: exact triangles. |
 | also export support as its own body | Saves support, raft, wipe tower and lines the file did not name as separate STLs (`..._support.stl`, `..._other.stl`), lined up with the part, so you can delete them in your CAD program or slicer. Off by default (they are the slow ones). **Skirt, brim and purge lines are always saved** as `..._adhesion.step` and `.stl` when the file has any. Needs a labelled file. |
 | keep support / keep skirt, brim | Draw those lines into the part as well. |
@@ -178,7 +282,12 @@ Numbers from the previous build (0.1.0) are in [docs/HISTORY.md](docs/HISTORY.md
 | "This archive holds no G-code" | The 3MF is a project, not a sliced plate: slice it and use *Export plate sliced file*, or convert the mesh on the STL → STEP tab. |
 | "moves carry NO labels" in the log | The slicer wrote no `;TYPE:` comments; turn on verbose / labelled G-code in the slicer, or accept the guess. |
 | STEP has stepped faces where the part slopes | A lofted face is only kept when it follows the printed outlines; where it does not, the layers are stacked as slabs. The steps are the layer height. |
-| STEP took the surface route and is slow | The part is not built of steps and slopes (organic, islands splitting on a slope). Use the STL, or choose *faceted*. |
+| The app does nothing when started again | Before 0.3.4 a copy left running (closing the tab does not stop it) held its port. Now each start takes a free port; use **Quit** on the page, or close the app's window, to stop it. |
+| "this file looks like ... G-code" | The mode switch doesn't match the file: press **Switch to ...**, or pick the right mode. |
+| CNC part too big or too small all round | The tool diameter was wrong: set it to the bit you used (the G-code doesn't record it). |
+| Laser part a hair too small | That's the kerf being taken off. Set the beam width to 0 if your laser program already allowed for it. |
+| Plate of several objects is slow as a STEP | Since 0.3.0 Bambu plates come back one body per object; for a STEP, set *Only objects named* to one name from the log and do them one at a time. |
+| STEP took the surface route and is slow | The part is not built of steps and slopes (organic, islands splitting on a slope). Press **STL only (fast)**, or choose *faceted*. Since 0.2.9 auto mode stops the layers attempt early on such parts and says so in the log. |
 | "NOT closed" | Please report it with the file; the STL is still saved. |
 
 ## Files

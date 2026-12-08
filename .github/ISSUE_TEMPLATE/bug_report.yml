@@ -4,7 +4,7 @@ labels: [bug]
 body:
   - type: input
     id: version
-    attributes: {label: Unslice version, description: "In the log's first line, e.g. 0.2.8-wip", placeholder: 0.2.8-wip}
+    attributes: {label: Unslice version, description: "In the log's first line, e.g. 0.3.4-wip", placeholder: 0.2.9-wip}
     validations: {required: true}
   - type: input
     id: toolbox

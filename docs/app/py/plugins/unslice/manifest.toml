@@ -1,0 +1,286 @@
+# Required Notice: Copyright Matthew Armstrong (https://github.com/The-Dorkknight)
+# Licensed under the PolyForm Noncommercial License 1.0.0. No warranty.
+# Unslice: sliced file (G-code, .gcode.3mf, .ufp, .bgcode) -> STL + STEP. Contract 1 (toolbox docs/PLUGIN_CONTRACT.md).
+contract = 1
+id = "unslice"
+name = "Unslice"
+version = "0.3.4-wip"
+status = "experimental"
+summary = "Rebuilds the part from a sliced file (G-code, Bambu/Orca 3MF, Cura UFP, Prusa bgcode) as a closed STL and a STEP solid. EXPERIMENTAL: tested on generated G-code only."
+kind = "unslice"
+entry = "unslice:run"
+requires = ["mesh2step"]
+
+[io]
+inputs = [".gcode", ".gco", ".g", ".gc", ".3mf", ".ufp", ".bgcode", ".nc", ".ngc", ".tap", ".cnc", ".txt"]
+output = "{stem}"                  # 0.3.2: the whole name comes from the mode (web.py, __init__.OUTPUTS)
+reject = "Unslice reads G-code: .gcode, .gcode.3mf, .ufp, .bgcode, or .nc / .ngc / .tap / .cnc for routers and lasers"
+mesh_preview = false
+preview = true
+chain = true
+
+[cli]
+command = "unslice"
+hooks = "unslice.cli"
+
+[web]
+tab = "unslice"
+title = "G-code → STEP"
+order = 15
+fragment = "ui/tab.html"
+script = "ui/tab.js"
+routes = "unslice.web"
+
+[[params]]
+name = "step"
+type = "choice"
+choices = ["auto", "layers", "surface", "faceted"]
+default = "auto"
+help = "How the STEP is made. auto: layers when the part is built of flat steps, else surface; layers: one extruded slab per run of same-outline layers (true planes and arcs); surface: the toolbox's fitter on the rebuilt mesh; faceted: exact triangles."
+
+[[params]]
+name = "engine"
+type = "choice"
+choices = ["classic", "auto", "ladder"]
+default = "classic"
+help = "The toolbox's surface fitter used by the surface route (same as on the STL → STEP tab)."
+
+[[params]]
+name = "method"
+type = "choice"
+choices = ["auto", "walls", "everything"]
+default = "auto"
+help = "How a layer's area is found. walls: from the labelled outer walls (exact); everything: every line drawn and small gaps filled (for G-code without labels); auto picks."
+
+[[params]]
+name = "include_support"
+type = "bool"
+default = false
+help = "Keep support material as part of the solid."
+
+[[params]]
+name = "include_brim"
+type = "bool"
+default = false
+help = "Keep skirt and brim as part of the solid."
+
+[[params]]
+name = "object"
+type = "str"
+default = ""
+help = "Only rebuild objects whose name contains this text (blank: all objects on the plate)."
+
+[[params]]
+name = "plate"
+type = "int"
+default = 0
+min = 0
+help = "For a 3MF with several sliced plates: which plate (0 = the first)."
+
+[[params]]
+name = "recenter"
+type = "bool"
+default = true
+help = "Move the part to the origin (footprint centred on X0 Y0, bottom at Z0) instead of where it sat on the bed."
+
+[[params]]
+name = "resolution"
+type = "float"
+default = 0.0
+min = 0.0
+help = "mm: grid cell for the mesh (0 = automatic: half the line width, coarser if the part is big)."
+advanced = true
+
+[[params]]
+name = "faces"
+type = "int"
+default = 100000
+min = 0
+help = "Thin the mesh to about this many triangles (0 = keep every triangle). The shape is kept within a few hundredths of a mm."
+advanced = true
+
+[[params]]
+name = "fill_holes"
+type = "float"
+default = 50.0
+min = 0.0
+help = "mm²: in 'everything' mode, gaps between lines smaller than this are taken as infill gaps and filled."
+advanced = true
+
+[[params]]
+name = "export_support"
+type = "bool"
+default = false
+help = "Also save the support (and raft) and any wipe tower or unnamed lines as bodies of their own, so you can delete them in your CAD program or slicer. Skirt and brim are always saved as their own body."
+advanced = false
+
+[[params]]
+name = "engraving"
+type = "choice"
+choices = ["keep", "fill", "recognise"]
+default = "keep"
+help = "Engraved text, small notches and layer steps in the STEP. keep: every printed layer is kept where they are (exact, stepped). recognise (experimental): the layers are read as samples of a smooth surface, which is fitted through them, and engraving deeper than 0.3 mm is cut back in (smooth, text kept; slower; checked to three layer heights). fill: they are filled up to the surface they were cut into, like Texture = peaks fills a grip, so the surfaces come out smooth and light. The STL always keeps them as printed. Layers route only."
+
+[[params]]
+name = "engraving_depth"
+type = "float"
+default = 1.2
+help = "With engraving = fill: notches up to this deep (mm) count as engraving; deeper ones are part of the shape."
+advanced = true
+
+[[params]]
+name = "threads"
+type = "choice"
+choices = ["mark", "cylinder", "off"]
+default = "mark"
+help = "Screw threads printed standing up (found by their steady turn from layer to layer). mark: listed in a _threads.txt file and marked in the STEP as a named construction body per thread (major and minor circles at both ends, the axis, the pitch and nearest standard size in its name); cylinder: the same, and the threaded stretch becomes a plain cylinder (outside threads at the major diameter, holes at the minor) ready for a CAD thread tool; off: not looked for."
+
+[[params]]
+name = "undo_compensation"
+type = "bool"
+default = true
+help = "Undo the slicer's own size compensation (elephant-foot, horizontal expansion, hole compensation) that the file records, so the part comes back at the size it was designed. Layers route only."
+advanced = true
+
+[[params]]
+name = "slab_tol"
+type = "float"
+default = 0.05
+min = 0.001
+help = "mm: layers whose outline edge moved less than this on average count as the same slab (layers route)."
+advanced = true
+
+[[params]]
+name = "max_slabs"
+type = "int"
+default = 60
+min = 1
+help = "Layers route: more different outlines than this means the part slopes or curves, and the surface route is used."
+advanced = true
+
+[[params]]
+name = "filament"
+type = "float"
+default = 1.75
+min = 0.5
+help = "mm: filament diameter, used only when the file does not say (to work out line widths)."
+advanced = true
+
+[[params]]
+name = "objects"
+type = "choice"
+choices = ["separate", "together"]
+default = "separate"
+help = "Objects the slicer named are rebuilt one by one (right for one-at-a-time printing), or all together."
+advanced = true
+
+[[params]]
+name = "skip_bodies"
+type = "str"
+default = ""
+help = "Body numbers to leave out before rebuilding, e.g. 2,5 (numbers as the Bodies card or `unslice-bodies` lists them)."
+advanced = true
+
+[[params]]
+name = "skip_bodies_of"
+type = "int"
+default = 0
+min = 0
+help = "How many bodies there were when they were listed (the page sends it, so a list made for another file or other options is refused)."
+advanced = true
+
+[[params]]
+name = "machine"
+type = "choice"
+choices = ["print", "cnc", "laser"]
+default = "print"
+help = "What the G-code was made for: a 3D printer (rebuild from the layers), a CNC router (the swept cutter taken out of the stock) or a laser (cuts and engraving). The tab's big switch sets it."
+
+[[params]]
+name = "stl_only"
+type = "bool"
+default = false
+help = "3D printer: make the STL and skip the STEP (fast on organic parts). An output name ending .stl does the same."
+
+[[params]]
+name = "task"
+type = "choice"
+choices = ["rebuild", "list_bodies"]
+default = "rebuild"
+help = "list_bodies: only list the separate bodies of the plate as JSON (the Bodies card), nothing rebuilt."
+advanced = true
+
+[[params]]
+name = "kerf"
+type = "float"
+default = 0.15
+min = 0.0
+help = "mm: width of the cut the beam makes. Each cut takes half of it from each side: the part comes back this much smaller all round than the path, the holes bigger."
+
+[[params]]
+name = "thickness"
+type = "float"
+default = 3.0
+min = 0.01
+help = "mm: thickness of the sheet, for the STEP (the G-code does not say it)."
+
+[[params]]
+name = "engrave_depth"
+type = "float"
+default = 0.2
+min = 0.0
+help = "mm: how deep engraving is cut into the top of the STEP (0 = drawing only)."
+
+[[params]]
+name = "cuts"
+type = "choice"
+choices = ["auto", "all", "none"]
+default = "auto"
+help = "Which closed paths are cuts. auto: those burned with at least half the energy (power, passes, slowness) of the strongest; all: every closed path; none: engraving only, on a sheet the size of the engraving plus 2 mm."
+
+[[params]]
+name = "tool_d"
+type = "float"
+default = 0.0
+min = 0.0
+help = "mm: cutter diameter (0 = from the file's comments if it names the tool, else 3.175 mm with a warning). The G-code only records where the tip went, not how big the cutter was."
+
+[[params]]
+name = "tool"
+type = "choice"
+choices = ["auto", "flat", "ball", "vbit"]
+default = "auto"
+help = "Cutter shape: flat end mill, ball nose or V-bit (auto: from the comments, else flat)."
+
+[[params]]
+name = "v_angle"
+type = "float"
+default = 90.0
+min = 10.0
+help = "degrees: the included angle of a V-bit."
+
+[[params]]
+name = "stock_top"
+type = "str"
+default = "auto"
+help = "Z of the top of the stock (auto: Z0 if the cuts go below it, as most CAM set-ups do)."
+
+[[params]]
+name = "stock_thickness"
+type = "str"
+default = "auto"
+help = "mm (auto: as deep as the deepest cut, so the deepest cuts go through)."
+
+[[params]]
+name = "stock_margin"
+type = "float"
+default = 2.0
+min = 0.0
+help = "mm of stock left round the outside of the cuts."
+
+[[params]]
+name = "keep"
+type = "choice"
+choices = ["part", "all"]
+default = "part"
+help = "part: pieces cut free of the stock are kept and the frame round them dropped; all: keep the whole block."
